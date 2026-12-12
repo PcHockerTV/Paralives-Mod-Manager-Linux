@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Lokale Konfiguration und Geheimnisse (API-Keys gehören NICHT ins Repo)
+.env
+*.key
+config.local.*
+
+# Test-Mods und Downloads
+*.zip
+*.paralives
+/downloads/
+
+# Editor/OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
