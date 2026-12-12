@@ -4,7 +4,7 @@
 Was geht ohne Premium (Stand 12/2026, öffentliche Nexus-API v1):
   * Update-Prüfung: mit dem persönlichen, kostenlosen API-Key. Er liegt nur lokal in
     ~/.local/share/paramod/nexus.json (Rechte 600) oder in PARAMOD_NEXUS_KEY. Nie im Repo.
-  * Download: nur über den Knopf „Mod Manager Download“ auf der Nexus-Seite. Der Browser öffnet
+  * Download: nur über den Knopf „Vortex“ auf der Nexus-Seite. Der Browser öffnet
     einen nxm://-Link, der einen kurzlebigen key/expires enthält. Damit darf auch ein Nicht-Premium-
     Konto genau diese eine Datei laden. paramod registriert sich dafür als nxm://-Handler.
   * Premium-Konten können direkt laden, das wird genutzt, wenn der Key Premium meldet.
@@ -123,7 +123,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
             raise NexusError("Nexus sagt: API-Key ungültig. Neu kopieren, Leerzeichen sind keine Deko.") from e
         if e.code == 403:
             raise NexusError("Nexus verweigert den Download. Ohne Premium geht das nur über den "
-                             "Knopf „Mod Manager Download“, und der Link gilt nur kurz. "
+                             "Knopf „Vortex“, und der Link gilt nur kurz. "
                              f"Nochmal klicken. {msg}".strip()) from e
         if e.code == 404:
             raise NexusError(f"Bei Nexus nicht gefunden ({path}). {msg}".strip()) from e
@@ -193,7 +193,7 @@ def parse_nxm(url: str) -> dict:
     one = lambda k: (q.get(k) or [None])[0]  # noqa: E731
     expires = one("expires")
     if expires and expires.isdigit() and int(expires) < time.time():
-        raise NexusError("Der nxm-Link ist abgelaufen. Auf Nexus nochmal „Mod Manager Download“ klicken.")
+        raise NexusError("Der nxm-Link ist abgelaufen. Auf Nexus nochmal „Vortex“ klicken.")
     return {"mod_id": int(m["mod"]), "file_id": int(m["file"]), "key": one("key"),
             "expires": expires, "user_id": one("user_id")}
 
@@ -302,7 +302,7 @@ def install_file(mod_id: int, file_id: int, nxm_key: str | None = None, expires:
                   "file_name": entry.get("name"), "version": entry.get("version") or entry.get("mod_version"),
                   "uploaded": entry.get("uploaded_timestamp"), "checked_at": int(time.time()),
                   "latest": None}
-    # Der Nutzer hat ausdrücklich „Mod Manager Download“ geklickt: gleichnamiges wird überschrieben.
+    # Der Nutzer hat ausdrücklich „Vortex“ geklickt: gleichnamiges wird überschrieben.
     name = pm.install_mod(archive, version=nexus_meta["version"], update_url=mod_page(mod_id),
                           force=True, progress=progress, extra={"nexus": nexus_meta})
     if predecessor and predecessor != name:
@@ -393,7 +393,7 @@ def check_updates(force_all: bool = False, progress=None) -> list[dict]:
 
 def update_mod(name: str, progress=None) -> str | None:
     """Update holen. Premium: direkt. Ohne Premium: gibt die URL der Dateiseite zurück, dort
-    „Mod Manager Download“ klicken, den Rest erledigt der nxm-Handler."""
+    „Vortex“ klicken, den Rest erledigt der nxm-Handler."""
     nx = nexus_mods().get(name)
     if not nx:
         raise NexusError(f"„{name}“ ist nicht mit Nexus verknüpft.")
@@ -465,7 +465,14 @@ def notify(title: str, body: str, error: bool = False) -> None:
     except OSError:
         pass
     if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "paramod", "-i", "dialog-error" if error else "applications-games",
-                        title, body], check=False, timeout=10)
-    print(f"{title}: {body}")
+        try:  # hängt notify-send (kein Benachrichtigungsdienst), soll die Installation nicht als Fehler enden
+            subprocess.run(["notify-send", "-a", "paramod", "-i",
+                            "dialog-error" if error else "applications-games", title, body],
+                           check=False, timeout=10, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:  # vom Browser gestartet gibt's oft kein stdout
+        print(f"{title}: {body}")
+    except (OSError, ValueError):
+        pass
 

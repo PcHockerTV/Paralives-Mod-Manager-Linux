@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -44,6 +44,22 @@ DISABLED_PLUGINS_DIR = STATE_DIR / "disabled-plugins"
 DISABLED_FILES_DIR = STATE_DIR / "disabled-files"  # geparkte Dateien von Mods mit eigenem BepInEx-Ordner
 DOWNLOAD_DIR = STATE_DIR / "downloads"
 STATE_FILE = STATE_DIR / "state.json"
+
+# Paralives legt eigene Spielstände/Einstellungen als *.mod-Ordner neben die Mods (LocalLow/Paralives/
+# Paralives). Das sind keine Mods: nie anzeigen, nie anfassen. Gemeldet: Local.mod, MyOptions.mod,
+# MyPremadeHouseholds.mod, MyPremadeLot.mod, MyPremadeOutfits.mod, MySavedGames.mod.
+GAME_DATA_NAMES = {"local.mod", "myoptions.mod", "mysavedgames.mod"}
+GAME_DATA_PREFIXES = ("mypremade", "mysaved")
+
+
+def is_game_data(name: str) -> bool:
+    """True für Spielinhalte von Paralives selbst (Saves, Optionen, Premades) im Mods-Ordner."""
+    n = name.lower()
+    return n.endswith(".mod") and (n in GAME_DATA_NAMES or n.startswith(GAME_DATA_PREFIXES))
+
+
+GAME_DATA_HINT = ("Das ist kein Mod, sondern ein Spielstand/Einstellungsordner von Paralives selbst. "
+                  "Den fasse ich nicht an, sonst sind deine Saves weg.")
 
 PROTON_LAUNCH_OPTION = 'WINEDLLOVERRIDES="winhttp=n,b" %command%'
 
@@ -373,7 +389,8 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
                                  if e.name.lower().endswith((".mod", ".paralives")))
             if mod_entries:
                 md = ensure_mods_dir(mods_dir)
-                clash = [e for e in mod_entries if (md / e).exists() or (DISABLED_DIR / e).exists()]
+                clash = [e for e in mod_entries if (md / e).exists() or (DISABLED_DIR / e).exists()
+                         or is_game_data(e)]
                 if clash:
                     raise ParamodError(f"{', '.join(clash)} liegt schon im Mods-Ordner. "
                                        "Ich überschreibe nichts, was mir nicht gehört.")
@@ -400,6 +417,10 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
                 name += ".mod"  # Paralives erwartet <Name>.mod-Ordner
 
         disabled = DISABLED_PLUGINS_DIR if kind == "plugin" else DISABLED_DIR
+        if kind == "mod" and is_game_data(name) and (base / name).exists() \
+                and not (state["mods"].get(name) or {}).get("source"):
+            raise ParamodError(f"'{name}' heißt wie ein Spielordner von Paralives. "
+                               "Den überschreibe ich nicht, auch nicht mit --force.")
         if name in state["mods"] or (base / name).exists() or (disabled / name).exists():
             if not force:
                 raise ParamodError(f"'{name}' gibt's schon. Überschreiben erzwingen (--force).")
@@ -510,6 +531,8 @@ def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
     state = load_state()
     meta = state["mods"].get(name)
     kind = _kind_of(name, meta, kind, game_dir)
+    if not enabled and is_game_data(name) and not (meta or {}).get("source"):
+        raise ParamodError(GAME_DATA_HINT)
     if kind == "framework":
         if not meta:
             raise ParamodError(f"'{name}' kenne ich nicht.")
@@ -564,6 +587,8 @@ def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = 
     if name.startswith("workshop:"):
         raise ParamodError(WORKSHOP_HINT)
     state = load_state()
+    if is_game_data(name) and not (state["mods"].get(name) or {}).get("source"):
+        raise ParamodError(GAME_DATA_HINT)
     _remove(name, state, mods_dir, game_dir, kind)
     save_state(state)
 
@@ -596,6 +621,8 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
     def is_mod(n): return n.endswith((".mod", ".paralives")) or n in state["mods"]
     if md and md.is_dir():
         for p in md.iterdir():
+            if is_game_data(p.name) and not (state["mods"].get(p.name) or {}).get("source"):
+                continue  # Saves/Optionen des Spiels, keine Mod
             if is_mod(p.name) and p.name not in owned_entries:
                 add(p.name, "mod", True)
     if DISABLED_DIR.is_dir():
@@ -774,6 +801,38 @@ def open_url(url: str) -> None:
         print(f"Bitte selbst öffnen: {url}")
 
 
+# --------------------------------------------------------------------------- Draht zur laufenden GUI
+
+def gui_socket() -> Path:
+    """Unix-Socket, auf dem eine laufende GUI lauscht (eine pro Nutzer)."""
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    base = Path(run) if run and Path(run).is_dir() else STATE_DIR
+    return base / "paramod-gui.sock"
+
+
+def send_to_gui(command: str, timeout: float = 5.0) -> bool:
+    """Eine Zeile an die laufende GUI schicken (z. B. 'nxm nxm://…' oder 'show').
+    True, wenn sie es angenommen hat; False, wenn keine GUI läuft oder sie nicht antwortet."""
+    import socket
+    path = gui_socket()
+    if not path.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(str(path))
+            sock.sendall(command.strip().encode() + b"\n")
+            reply = b""
+            while not reply.endswith(b"\n"):
+                chunk = sock.recv(256)
+                if not chunk:
+                    break
+                reply += chunk
+    except OSError:
+        return False
+    return reply.strip() == b"ok"
+
+
 def _nexus():
     try:
         import paramod_nexus
@@ -944,6 +1003,10 @@ def _run(args, md, gd) -> None:
                                "python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).")
         paramod_gui.main()
     elif args.cmd == "nxm":
+        # Läuft die GUI schon, macht sie das (mit Fortschritt, Warteschlange, Fehlern im Fenster).
+        # Sonst wie früher selbst installieren und per Desktop-Benachrichtigung melden.
+        if send_to_gui(f"nxm {args.url.strip()}"):
+            return
         nx = _nexus()
         try:
             name = nx.handle_nxm(args.url)
@@ -1047,7 +1110,7 @@ def _run_nexus(args) -> None:
         url = nx.update_mod(args.name, progress=_cli_progress)
         if url:
             open_url(url)
-            print(f"Ohne Premium lädt nur Nexus selbst. Im Browser auf „Mod Manager Download“ klicken:\n  {url}")
+            print(f"Ohne Premium lädt nur Nexus selbst. Im Browser auf „Vortex“ klicken:\n  {url}")
         else:
             print(f"\n{args.name} aktualisiert.")
     elif args.ncmd == "register":
@@ -1076,7 +1139,7 @@ def _run_search(args) -> None:
               f"{it['downloads']} Downloads · {it['page_url']}")
     print(f"\nSeite {args.page}, {len(items)} von {total}. Installieren: "
           + ("paramod curseforge install <ID>" if args.source == "curseforge"
-             else "Seite öffnen und „Mod Manager Download“ klicken"))
+             else "Seite öffnen und „Vortex“ klicken"))
 
 
 def _run_curseforge(args) -> None:

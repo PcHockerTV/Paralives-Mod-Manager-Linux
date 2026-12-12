@@ -412,7 +412,7 @@ class App(tk.Tk):
 
         def done(res):
             if not res:
-                return ("Keine Mod mit Nexus verknüpft. Über „Mod Manager Download“ installieren oder "
+                return ("Keine Mod mit Nexus verknüpft. Über „Vortex“ installieren oder "
                         "Rechtsklick → Mit Nexus verknüpfen.")
             n = sum(r["update"] for r in res)
             left = nx.rate_limits.get("X-RL-Daily-Remaining")
@@ -429,12 +429,12 @@ class App(tk.Tk):
                       done=lambda _: f"{len(todo)} Mod(s) aktualisiert.")
             return
         if nx.nxm_handler() != nx.NXM_DESKTOP and messagebox.askyesno(
-                "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
+                "nxm-Links", "paramod ist noch nicht als Öffner für „Vortex“-Links "
                 "eingetragen. Jetzt eintragen?", parent=self):
             self._register_nxm()
         for m in todo[:8]:
             pm.open_url(nx.update_mod(m["name"]))
-        self.status.set("Ohne Premium lädt nur Nexus selbst: im Browser „Mod Manager Download“ klicken, "
+        self.status.set("Ohne Premium lädt nur Nexus selbst: im Browser „Vortex“ klicken, "
                         "paramod installiert dann automatisch.")
 
     def _register_nxm(self) -> None:
@@ -579,7 +579,7 @@ class App(tk.Tk):
         ttk.Label(n, style="CardMuted.TLabel", wraplength=860, justify="left",
                   text="Persönlicher API-Key (kostenlos, ohne Premium) für die Update-Prüfung. Liegt nur "
                        f"lokal in {nx.KEY_FILE} (nur für dich lesbar), nie im Repo. Downloads ohne Premium: "
-                       "auf Nexus „Mod Manager Download“ klicken, paramod übernimmt den nxm://-Link."
+                       "auf Nexus „Vortex“ klicken, paramod übernimmt den nxm://-Link."
                   ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
         ttk.Label(n, text="API-Key", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 12))
         self.key_var = tk.StringVar(value=nx.get_key() or "")

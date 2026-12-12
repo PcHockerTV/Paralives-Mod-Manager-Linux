@@ -25,6 +25,7 @@ from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Q
 from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
+from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
                                QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
@@ -639,6 +640,9 @@ class MainWindow(QMainWindow):
         self._state_mtime = self._mtime()
         self._watch = QTimer(self, interval=2000, timeout=self._watch_state)
         self._watch.start()
+        self._nxm_queue: list[str] = []
+        self._ipc: QLocalServer | None = None
+        self._start_ipc()
         self.refresh()
 
     # ------------------------------------------------------------------ Aufbau
@@ -1082,7 +1086,7 @@ class MainWindow(QMainWindow):
 
         def done(res):
             if not res:
-                return ("Keine Mod mit Nexus oder CurseForge verknüpft. Über „Stöbern“ oder „Mod Manager "
+                return ("Keine Mod mit Nexus oder CurseForge verknüpft. Über „Stöbern“ oder „Vortex“ "
                         "Download“ installieren, oder Rechtsklick → Mit Nexus verknüpfen.")
             n = sum(r["update"] for r in res)
             left = nx.rate_limits.get("X-RL-Daily-Remaining")
@@ -1115,12 +1119,12 @@ class MainWindow(QMainWindow):
         if not todo:
             return
         if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
-                "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
+                "nxm-Links", "paramod ist noch nicht als Öffner für „Vortex“-Links "
                 "eingetragen. Jetzt eintragen?"):
             self._register_nxm()
         for m in todo[:8]:
             pm.open_url(nx.update_mod(m["name"]))
-        self.say("Ohne Premium lädt nur Nexus selbst: im Browser „Mod Manager Download“ klicken, "
+        self.say("Ohne Premium lädt nur Nexus selbst: im Browser „Vortex“ klicken, "
                  "paramod installiert dann automatisch.")
 
     def _register_nxm(self) -> None:
@@ -1394,7 +1398,10 @@ class MainWindow(QMainWindow):
         if nx.is_premium():
             return ("Neu installieren" if again else "Installieren"), inst + "Premium: lädt direkt."
         return "Über Nexus laden", inst + ("Ohne Premium lädt nur Nexus selbst: Seite öffnet sich, dort "
-                                           "„Mod Manager Download“ klicken, paramod installiert den Rest.")
+                                           "beim Download auf „Vortex“ klicken (in der Dateiliste heißt "
+                                           "der Knopf „Mod Manager Download“). Keine Sorge, Vortex "
+                                           "brauchst du nicht, paramod fängt den Link ab und "
+                                           "installiert den Rest.")
 
     def browse_install(self) -> None:
         it = self._browse_item()
@@ -1406,11 +1413,11 @@ class MainWindow(QMainWindow):
             return
         if it["source"] == "nexus" and not nx.is_premium():
             if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
-                    "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
+                    "nxm-Links", "paramod ist noch nicht als Öffner für „Vortex“-Links "
                     "eingetragen. Jetzt eintragen?"):
                 self._register_nxm()
             pm.open_url(nx.mod_page(it["id"]))
-            self.say(f"„{it['name']}“: im Browser „Mod Manager Download“ klicken, paramod übernimmt.")
+            self.say(f"„{it['name']}“: im Browser „Vortex“ klicken, paramod übernimmt.")
             return
 
         def done(res):
@@ -1607,7 +1614,8 @@ class MainWindow(QMainWindow):
         nl.addWidget(label("Nexus Mods", h2=True))
         t = label("Persönlicher API-Key (kostenlos, ohne Premium) für Update-Prüfung und Vorschaubilder. "
                   f"Liegt nur lokal in {nx.KEY_FILE} (nur für dich lesbar), nie im Repo. Downloads ohne "
-                  "Premium: auf Nexus „Mod Manager Download“ klicken, paramod übernimmt den nxm://-Link.",
+                  "Premium: auf Nexus „Vortex“ bzw. „Mod Manager Download“ klicken, paramod übernimmt den "
+                  "nxm://-Link (Vortex selbst brauchst du nicht).",
                   muted=True)
         t.setWordWrap(True)
         nl.addWidget(t)
@@ -1820,6 +1828,8 @@ class MainWindow(QMainWindow):
         self._busy = False
         self.progress.hide()
         self._state_mtime = self._mtime()
+        # Nächsten nxm-Link erst nach dem Event-Loop-Durchlauf, damit die Meldung/Box hier zuerst kommt.
+        QTimer.singleShot(0, self._pump_nxm)
         if error is None:
             self.say(done(result) if done else "Fertig.")
             self.refresh()
@@ -1838,11 +1848,85 @@ class MainWindow(QMainWindow):
 
     def _watch_state(self) -> None:
         """nxm-Downloads laufen in einem eigenen Prozess (vom Browser gestartet). Liste nachziehen."""
+        if self._busy:
+            return  # nicht „verbrauchen“, sonst fehlt die Änderung, bis man neu startet
         m = self._mtime()
         if m != self._state_mtime:
             self._state_mtime = m
-            if not self._busy:
-                self.refresh()
+            self.refresh()
+
+    # ------------------------------------------------------------------ Eine Instanz, viele nxm-Links
+    def _start_ipc(self) -> None:
+        """Lauscht auf dem paramod-Socket. Der Browser startet bei jedem Klick auf „Vortex“
+        `paramod nxm <link>`; der reicht den Link hierher weiter statt parallel loszulegen."""
+        path = str(pm.gui_socket())
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        server = QLocalServer(self)
+        server.setSocketOptions(QLocalServer.UserAccessOption)
+        if not server.listen(path):
+            if pm.send_to_gui("ping", timeout=1):
+                return  # eine andere GUI ist schon zuständig
+            QLocalServer.removeServer(path)  # Leiche von einem Absturz
+            if not server.listen(path):
+                self.say(f"nxm-Weiterleitung aus: {server.errorString()}")
+                return
+        server.newConnection.connect(self._ipc_accept)
+        self._ipc = server
+
+    def _ipc_accept(self) -> None:
+        while self._ipc and self._ipc.hasPendingConnections():
+            sock = self._ipc.nextPendingConnection()
+            sock.readyRead.connect(lambda s=sock: self._ipc_read(s))
+            sock.disconnected.connect(sock.deleteLater)
+            self._ipc_read(sock)  # falls die Zeile schon vor dem connect() ankam
+
+    def _ipc_read(self, sock) -> None:
+        if not sock.canReadLine():
+            return
+        line = bytes(sock.readLine()).decode("utf-8", "replace").strip()
+        cmd, _, arg = line.partition(" ")
+        ok = True
+        if cmd == "nxm" and arg:
+            self._nxm_queue.append(arg.strip())
+            self._bring_to_front()
+            self._pump_nxm()
+        elif cmd == "show":
+            self._bring_to_front()
+        elif cmd != "ping":
+            ok = False
+        sock.write(b"ok\n" if ok else b"no\n")
+        sock.flush()
+        sock.disconnectFromServer()
+
+    def _bring_to_front(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _pump_nxm(self) -> None:
+        """Einen nxm-Link nach dem anderen. Kommen mehrere, warten sie brav in der Schlange."""
+        if self._busy or not self._nxm_queue:
+            return
+        url = self._nxm_queue.pop(0)
+        rest = len(self._nxm_queue)
+        try:
+            link = nx.parse_nxm(url)
+        except pm.ParamodError as e:
+            self.say(f"Fehler: {e}")
+            QMessageBox.critical(self, "Nexus-Link unbrauchbar", str(e))
+            QTimer.singleShot(0, self._pump_nxm)
+            return
+        msg = f"Lade Nexus-Mod {link['mod_id']} …" + (f"  ({rest} weitere warten)" if rest else "")
+        self._run(msg, lambda: nx.handle_nxm(url, self._progress),
+                  done=lambda name: f"„{name}“ von Nexus installiert. Nächste?")
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._ipc:
+            self._ipc.close()  # Socket weg, damit der nächste Klick ohne GUI installiert
+            self._ipc = None
+        super().closeEvent(event)
 
 
 def _kde_blur(win: QMainWindow) -> None:
@@ -1858,6 +1942,8 @@ def _kde_blur(win: QMainWindow) -> None:
 
 
 def main() -> None:
+    if pm.send_to_gui("show", timeout=2):
+        return  # läuft schon: das vorhandene Fenster nach vorn, keine zweite Instanz
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("paramod")
