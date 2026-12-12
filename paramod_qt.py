@@ -1055,7 +1055,7 @@ class MainWindow(QMainWindow):
         return name
 
     def _maybe_force(self, path: str, err: Exception) -> bool:
-        if "gibt's schon" in str(err) and self.ask(t("Schon da"), f"{err}\n\n" + t("Überschreiben?")):
+        if isinstance(err, pm.AlreadyExists) and self.ask(t("Schon da"), f"{err}\n\n" + t("Überschreiben?")):
             self.enqueue(Path(path).name, t("Datei"), lambda: self._install_and_identify(path, force=True),
                          done=lambda name: t("Aktualisiert: {name}", name=name), local=True)
             return True

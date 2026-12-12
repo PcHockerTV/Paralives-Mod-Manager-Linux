@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 
 import paramod as pm
+from paramod_i18n import t
 
 API = "https://api.curseforge.com"
 GAME_SLUG = "paralives"
@@ -94,7 +95,7 @@ def available() -> bool:
 def _api(path: str, params: dict | None = None, body: dict | None = None, key: str | None = None):
     key = key or get_key()
     if not key:
-        raise CurseForgeError("Kein CurseForge-API-Key. Sobald er da ist: Einstellungen → CurseForge.")
+        raise CurseForgeError(t("Kein CurseForge-API-Key. Sobald er da ist: Einstellungen → CurseForge."))
     url = f"{API}/{path.lstrip('/')}"
     if params:
         url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, "")})
@@ -109,15 +110,14 @@ def _api(path: str, params: dict | None = None, body: dict | None = None, key: s
             return json.load(r)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
-            raise CurseForgeError("CurseForge lehnt den API-Key ab. Neu kopieren oder Antrag noch "
-                                  "nicht durch.") from e
+            raise CurseForgeError(t("CurseForge lehnt den API-Key ab. Neu kopieren oder Antrag noch nicht durch.")) from e
         if e.code == 404:
-            raise CurseForgeError(f"Bei CurseForge nicht gefunden ({path}).") from e
+            raise CurseForgeError(t("Bei CurseForge nicht gefunden ({path}).", path=path)) from e
         if e.code == 429:
-            raise CurseForgeError("CurseForge-Rate-Limit erreicht. Kurz durchatmen, dann nochmal.") from e
-        raise CurseForgeError(f"CurseForge-API-Fehler {e.code}: {e.reason}") from e
+            raise CurseForgeError(t("CurseForge-Rate-Limit erreicht. Kurz durchatmen, dann nochmal.")) from e
+        raise CurseForgeError(t("CurseForge-API-Fehler {code}: {reason}", code=e.code, reason=e.reason)) from e
     except urllib.error.URLError as e:
-        raise CurseForgeError(f"CurseForge nicht erreichbar: {e.reason}") from e
+        raise CurseForgeError(t("CurseForge nicht erreichbar: {reason}", reason=e.reason)) from e
 
 
 def game_id(key: str | None = None) -> int:
@@ -141,7 +141,7 @@ def game_id(key: str | None = None) -> int:
         index += int(pag.get("resultCount") or 0)
         if not pag.get("resultCount") or index >= int(pag.get("totalCount") or 0):
             break
-    raise CurseForgeError("Paralives steht (noch) nicht in der Spieleliste deines CurseForge-Keys.")
+    raise CurseForgeError(t("Paralives steht (noch) nicht in der Spieleliste deines CurseForge-Keys."))
 
 
 def validate_key(key: str) -> int:
@@ -217,7 +217,7 @@ def authors(mod: dict) -> str | None:
 
 def _download(url: str, filename: str, progress=None):
     if not is_curseforge_host(url):
-        raise CurseForgeError("Downloads kommen nur direkt von CurseForge-Servern.")
+        raise CurseForgeError(t("Downloads kommen nur direkt von CurseForge-Servern."))
     # Key nur an CurseForge-eigene Hosts schicken, nirgendwo sonst hin (oben geprüft).
     return pm.download(url, progress=progress, filename=filename, headers={"x-api-key": get_key()})
 
@@ -234,22 +234,19 @@ def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
     mod = mod_info(mod_id)
     url = page_url(mod)
     if mod.get("allowModDistribution") is False:
-        raise NotDistributable(f"Der Autor von „{mod.get('name')}“ erlaubt Downloads nur über "
-                               "CurseForge selbst. Ich öffne die Seite.", url)
+        raise NotDistributable(t("Der Autor von „{x0}“ erlaubt Downloads nur über CurseForge selbst. Ich öffne die Seite.", x0=mod.get('name')), url)
     files = mod_files(mod_id)
     f = (next((x for x in files if int(x["id"]) == int(file_id)), None) if file_id
          else newest_file(files))
     if not f:
-        raise CurseForgeError(f"„{mod.get('name')}“ hat keine ladbare Datei.")
+        raise CurseForgeError(t("„{x0}“ hat keine ladbare Datei.", x0=mod.get('name')))
     # downloadUrl = null heißt bei CurseForge: Autor will keine Fremd-Downloads. Kein Umweg über
     # /download-url oder selbst gebaute CDN-Links, sondern Seite öffnen. Punkt.
     dl = f.get("downloadUrl")
     if not dl:
-        raise NotDistributable(f"CurseForge gibt für „{mod.get('name')}“ keinen Download-Link raus. "
-                               "Ich öffne die Seite.", url)
+        raise NotDistributable(t("CurseForge gibt für „{x0}“ keinen Download-Link raus. Ich öffne die Seite.", x0=mod.get('name')), url)
     if not is_curseforge_host(dl):
-        raise NotDistributable(f"Der Download-Link für „{mod.get('name')}“ zeigt nicht auf CurseForge. "
-                               "Sicherheitshalber öffne ich nur die Seite.", url)
+        raise NotDistributable(t("Der Download-Link für „{x0}“ zeigt nicht auf CurseForge. Sicherheitshalber öffne ich nur die Seite.", x0=mod.get('name')), url)
     archive = _download(dl, f.get("fileName") or f"curseforge-{mod_id}-{f['id']}.zip", progress)
 
     predecessor = next((n for n, cf in installed().items() if int(cf.get("mod_id", -1)) == int(mod_id)),

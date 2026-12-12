@@ -23,6 +23,7 @@ import urllib.request
 import paramod as pm
 import paramod_curseforge as cf
 import paramod_nexus as nx
+from paramod_i18n import t
 
 GRAPHQL = "https://api.nexusmods.com/v2/graphql"
 PAGE_SIZE = 24
@@ -102,15 +103,15 @@ def _graphql(query: str, variables: dict) -> dict:
             res = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise BrowseError("Nexus lehnt den API-Key ab. In den Einstellungen neu eintragen.") from e
+            raise BrowseError(t("Nexus lehnt den API-Key ab. In den Einstellungen neu eintragen.")) from e
         if e.code == 429:
-            raise BrowseError("Nexus-Rate-Limit erreicht. Etwas weniger enthusiastisch suchen.") from e
-        raise BrowseError(f"Nexus-Suche fehlgeschlagen ({e.code}: {e.reason}).") from e
+            raise BrowseError(t("Nexus-Rate-Limit erreicht. Etwas weniger enthusiastisch suchen.")) from e
+        raise BrowseError(t("Nexus-Suche fehlgeschlagen ({code}: {reason}).", code=e.code, reason=e.reason)) from e
     except urllib.error.URLError as e:
-        raise BrowseError(f"Nexus nicht erreichbar: {e.reason}") from e
+        raise BrowseError(t("Nexus nicht erreichbar: {reason}", reason=e.reason)) from e
     if res.get("errors") and not res.get("data"):
         msg = "; ".join(err.get("message", "?") for err in res["errors"][:3])
-        raise BrowseError(f"Nexus-Suche: {msg}")
+        raise BrowseError(t("Nexus-Suche: {msg}", msg=msg))
     return res.get("data") or {}
 
 
@@ -238,7 +239,7 @@ def nexus_install(mod_id: int, progress=None) -> str | None:
     files = nx.mod_files(mod_id)
     best = nx.newest_successor(files, None)
     if not best:
-        raise BrowseError("Die Mod hat keine Hauptdatei. Ich öffne die Seite, such dir was aus.")
+        raise BrowseError(t("Die Mod hat keine Hauptdatei. Ich öffne die Seite, such dir was aus."))
     with nx._Lock():
         return nx.install_file(mod_id, int(best["file_id"]), progress=progress)
 
@@ -282,7 +283,7 @@ def search(source: str, term: str = "", sort: str = "Beliebt", category=None,
            offset: int = 0, count: int = PAGE_SIZE, adult: bool = False) -> tuple[list[dict], int]:
     if source == "curseforge":
         if not cf.available():
-            raise BrowseError("CurseForge braucht einen API-Key. Sobald er da ist: Einstellungen → CurseForge.")
+            raise BrowseError(t("CurseForge braucht einen API-Key. Sobald er da ist: Einstellungen → CurseForge."))
         return cf_search(term, sort, category, offset, count)
     return nexus_search(term, sort, category, offset, count, adult)
 
