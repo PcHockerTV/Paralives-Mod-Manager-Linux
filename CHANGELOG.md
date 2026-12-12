@@ -1,0 +1,37 @@
+# Versionsverlauf
+
+Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
+
+## 0.5.3 (2026-12-12)
+- Nexus-Links mit Leerzeichen im Dateinamen laden wieder.
+- Fehler beim `nxm://`-Download landen immer in `~/.local/share/paramod/nxm.log`.
+
+## 0.5.2 (2026-12-12)
+- `nxm://`-Klicks gehen an eine schon laufende Oberfläche und landen dort in einer Warteschlange.
+- Spielinhalte, die Paralives selbst als `*.mod`-Ordner anlegt (`Local.mod`, `MyOptions.mod` …), werden ausgeblendet.
+- Hinweis, dass der Nexus-Knopf „Vortex“ bzw. „Mod Manager Download“ heißt.
+
+## 0.5.1 (2026-12-12)
+- Entfernen und Deaktivieren erwischen BepInEx-Plugins und -Configs wirklich.
+- Dropdowns und Menüs im Glas-Look.
+
+## 0.5.0 (2026-12-12)
+- Neuer Tab **Stöbern**: Mods von Nexus Mods (GraphQL-API v2) und CurseForge direkt in paramod suchen.
+- Echte Nexus-Kategorien für Paralives, Kategorie-Filter repariert.
+- CurseForge-Downloads nur noch von CurseForge-eigenen Hosts, Autorensperre (`allowModDistribution`) wird respektiert.
+
+## 0.4.0 (2026-12-12)
+- Qt-Oberfläche (PySide6) mit Glas-Look und Vorschaubild pro Mod. Tkinter bleibt als Notlösung.
+
+## 0.3.0 (2026-12-12)
+- Nexus-Mods-Anbindung: API-Key, `nxm://`-Handler, Update-Prüfung, Erkennung per MD5.
+- Steam-Workshop-Abos mit Titel, Abo kündigen über den Steam-Client.
+- KI-Hinweis im README.
+
+## 0.2.0 (2026-12-12)
+- Grafische Oberfläche (Tkinter), `install.sh` und Menüeintrag.
+- BepInEx 5 und Configuration Manager automatisch von GitHub installieren.
+
+## 0.1.0 (2026-12-12)
+- Erster Prototyp: Pfade finden, Mods installieren, auflisten, an/aus schalten, entfernen.
+- MIT-Lizenz.
