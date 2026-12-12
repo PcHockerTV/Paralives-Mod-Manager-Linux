@@ -738,6 +738,9 @@ class MainWindow(QMainWindow):
         elif m.get("curseforge"):
             c = m["curseforge"]
             src = f"CurseForge: {c.get('title') or 'Mod ' + str(c.get('mod_id'))}"
+            src += f"\nvon {c.get('authors') or '? (Updates prüfen holt den Autor nach)'}"
+            if c.get("url"):
+                src += f"\n{c['url']}"
             if c.get("latest"):
                 src += f"\nUpdate verfügbar: {c['latest'].get('version')}"
         else:
@@ -871,6 +874,8 @@ class MainWindow(QMainWindow):
             pm.open_url(pm.workshop_page(m["workshop_id"]))
         elif m["nexus"]:
             pm.open_url(nx.mod_page(m["nexus"]["mod_id"]))
+        elif (m.get("curseforge") or {}).get("url"):
+            pm.open_url(m["curseforge"]["url"])
         elif m["update_url"]:
             pm.open_url(m["update_url"])
 
@@ -897,7 +902,11 @@ class MainWindow(QMainWindow):
             p = pv.mod_path(m)
             if p and p.is_dir():
                 add("Ordner öffnen", lambda: open_path(p))
-            if m["nexus"]:
+            if m.get("curseforge"):
+                add("CurseForge-Seite öffnen", self.open_selected_page)
+                if m["curseforge"].get("latest"):
+                    add("Update holen", lambda: self.get_updates([m]))
+            elif m["nexus"]:
                 add("Nexus-Seite öffnen", self.open_selected_page)
                 if m["nexus"].get("latest"):
                     add("Update holen", lambda: self.get_updates([m]))

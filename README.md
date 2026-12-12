@@ -12,6 +12,10 @@
 > with images, categories and sorting. No embedded web browser.
 > Steam Workshop subscriptions are shown with their titles; unsubscribing opens the item in the Steam client.
 > No scraping, no redistribution of mod files: downloads always come from the original source.
+> CurseForge files are fetched only from CurseForge's own servers (`api.curseforge.com`, `*.forgecdn.net`),
+> so they count towards the authors' download stats. Every mod shows its author and a link to the original
+> page. If an author disabled third-party downloads (`allowModDistribution: false` / no `downloadUrl`),
+> paramod only opens the CurseForge page. No ads, no paid features, no telemetry.
 > Unofficial community project, not affiliated with Paralives Studio, Nexus Mods or CurseForge/Overwolf.
 >
 > **AI notice:** This project was created with AI assistance. Most of the code and documentation was
@@ -146,8 +150,16 @@ Der Key liegt nur in `~/.local/share/paramod/curseforge.json` (Rechte 600). para
 einmal über `/v1/games` und merkt sie sich (`PARAMOD_CURSEFORGE_GAME_ID` überschreibt). Installieren lädt die
 neueste Release-Datei direkt; seit 16.07.2026 will auch der Download-Server `edge.forgecdn.net` den Key, den
 schickt paramod nur an CurseForge-eigene Hosts. Hat der Autor Downloads außerhalb von CurseForge verboten
-(`allowModDistribution = false`), öffnet paramod nur die Seite. Updates: eine Anfrage für alle installierten
-CurseForge-Mods.
+(`allowModDistribution = false`, bzw. die API liefert keinen `downloadUrl`), öffnet paramod nur die Seite,
+ohne Umweg über andere Endpunkte. Updates: eine Anfrage für alle installierten CurseForge-Mods.
+
+Fair zu den Mod-Autoren (gilt so auch im CurseForge-API-Antrag):
+- paramod re-hostet und spiegelt keine Dateien. Downloads kommen nur per `https` direkt von CurseForge
+  (`api.curseforge.com`, `*.forgecdn.net`), jeder andere Host wird abgelehnt. So zählen sie in die
+  Download-Statistik und Belohnungen der Autoren.
+- Zu jeder CurseForge-Mod zeigt paramod Autor und Link zur Original-Seite (Stöbern, Mod-Details, CLI).
+- Keine Werbung, keine Bezahlfunktionen, keine Telemetrie. paramod spricht nur mit den Mod-Quellen
+  (CurseForge, Nexus, Steam, GitHub für BepInEx) und schickt dort nichts außer den nötigen Anfragen.
 
 Sparsam mit Anfragen: gleiche Suchen werden 5 Minuten gemerkt, Bilder landen im Bilder-Cache, nachgeladen
 wird erst beim Runterscrollen (24 pro Seite).

@@ -988,7 +988,8 @@ def _run_curseforge(args) -> None:
         for r in res:
             mark = "UPDATE" if r["update"] else "aktuell"
             print(f"[{mark:7}] {r['name']}  {r['installed'] or ''}"
-                  + (f" → {r['latest']}" if r["update"] else ""))
+                  + (f" → {r['latest']}" if r["update"] else "")
+                  + f"\n          von {r.get('authors') or '?'} · {r.get('url') or ''}")
     elif args.ccmd == "update":
         meta = (load_state()["mods"].get(args.name) or {}).get("curseforge")
         if not meta:
