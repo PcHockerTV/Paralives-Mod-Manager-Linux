@@ -7,7 +7,7 @@
 > (pulled in automatically when a script mod needs them), comes with a Qt GUI (PySide6) in a frosted-glass
 > style with mod preview images (falls back to a plain Tkinter GUI),
 > checks for mod updates via the official **Nexus Mods** API (free personal API key, no Premium needed)
-> and handles Nexus "Mod Manager Download" (`nxm://`) links on Linux. A built-in **browse** tab searches
+> and handles Nexus "Vortex" / "Mod Manager Download" (`nxm://`) links on Linux. A built-in **browse** tab searches
 > Paralives mods on Nexus Mods (GraphQL API v2) and CurseForge (official API, enabled once an API key is set)
 > with images, categories and sorting. No embedded web browser.
 > Steam Workshop subscriptions are shown with their titles; unsubscribing opens the item in the Steam client.
@@ -122,17 +122,24 @@ paramod workshop unsubscribe <ID>     # Workshop-Seite im Steam-Client öffnen, 
    nie im Repo. Alternativ Umgebungsvariable `PARAMOD_NEXUS_KEY`.
 2. paramod als Öffner für `nxm://` eintragen (macht `install.sh` automatisch, wenn noch kein anderes
    Programm zuständig ist; sonst Knopf in den Einstellungen oder `paramod nexus register`).
-3. Auf Nexus bei einer Paralives-Mod **„Mod Manager Download“** klicken. Der Browser übergibt den Link,
+3. Auf Nexus bei einer Paralives-Mod auf **„Vortex“** klicken (in der Dateiliste heißt der Knopf
+   **„Mod Manager Download“**; Vortex selbst brauchst du nicht). Der Browser übergibt den Link,
    paramod lädt die Datei über die offizielle API, installiert sie und merkt sich Mod- und Datei-ID.
+   Läuft die paramod-Oberfläche schon, landet jeder weitere Klick dort in einer Warteschlange (mit
+   Fortschritt und Fehlermeldungen im Fenster). Ohne offene Oberfläche installiert `paramod nxm` direkt
+   und meldet sich per Desktop-Benachrichtigung; Protokoll in `~/.local/share/paramod/nxm.log`.
 4. **Updates prüfen** prüft alle verknüpften Mods. Sparsam: erst eine Anfrage `updated.json` für das
    ganze Spiel, dann `files.json` nur für Mods, die sich seitdem geändert haben. Nexus erlaubt
    20.000 Anfragen pro Tag, das reicht für ein paar Mods. Großzügig geschätzt.
-5. **Update holen** öffnet ohne Premium die Dateiseite: dort wieder „Mod Manager Download“ klicken,
+5. **Update holen** öffnet ohne Premium die Dateiseite: dort wieder „Vortex“ bzw. „Mod Manager Download“ klicken,
    paramod ersetzt die alte Version (war sie aus, bleibt die neue auch aus). Mit Premium lädt paramod direkt.
 
 Schon vorhandene Nexus-Mods: Wenn paramod die Original-Zip kennt (über paramod installiert), erkennt es sie
 per MD5 automatisch beim Installieren bzw. bei der Update-Suche. Sonst Rechtsklick → „Mit Nexus verknüpfen“.
 Dann ist die installierte Version unbekannt und die erste Prüfung meldet im Zweifel ein Update.
+
+Spielinhalte, die Paralives selbst als `*.mod`-Ordner neben die Mods legt (`Local.mod`, `MyOptions.mod`,
+`MySavedGames.mod`, `MyPremade….mod`), blendet paramod aus und fasst sie nie an.
 
 ## Stöbern
 Kein eingebetteter Browser, sondern eine echte Liste über die offiziellen Schnittstellen. Beide Seiten
@@ -141,7 +148,7 @@ erlauben das, Webseiten auslesen dagegen nicht (bei CurseForge ausdrücklich ver
 **Nexus Mods** (GraphQL-API v2, `api.nexusmods.com/v2/graphql`): Suche nach Name, Kategorie, Sortierung,
 Bilder, Downloads, Endorsements. Der Nexus-Key wird mitgeschickt, wenn er da ist; öffentliche Mod-Daten
 sollte Nexus auch ohne liefern. Mods ab 18 sind standardmäßig ausgeblendet (Einstellungen → Nexus Mods).
-Installieren: ohne Premium öffnet paramod die Dateiseite, dort „Mod Manager Download“ klicken, der
+Installieren: ohne Premium öffnet paramod die Dateiseite, dort „Vortex“ bzw. „Mod Manager Download“ klicken, der
 `nxm://`-Handler macht den Rest. Mit Premium lädt paramod die neueste Hauptdatei direkt.
 
 **CurseForge** (offizielle API, `api.curseforge.com`): geht an, sobald unter **Einstellungen → CurseForge**

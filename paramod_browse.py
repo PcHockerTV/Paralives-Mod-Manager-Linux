@@ -4,8 +4,8 @@ Nur Standardbibliothek. Kein eingebetteter Browser, kein Auslesen von Webseiten.
 
 Nexus: GraphQL-API v2 (https://api.nexusmods.com/v2/graphql). Suche, Sortierung, Kategorien,
   Bilder. Der persönliche API-Key wird mitgeschickt, wenn er da ist; öffentliche Mod-Daten sollte
-  Nexus auch ohne liefern. Herunterladen ohne Premium geht weiterhin nur über „Mod Manager
-  Download“ auf der Nexus-Seite (nxm://), mit Premium direkt.
+  Nexus auch ohne liefern. Herunterladen ohne Premium geht weiterhin nur über „Vortex“ bzw.
+  „Mod Manager Download“ auf der Nexus-Seite (nxm://), mit Premium direkt.
 CurseForge: siehe paramod_curseforge.py. Ohne Key ist die Quelle schlicht nicht verfügbar.
 
 Alle Treffer werden auf dasselbe Format gebracht (Item), damit die Oberfläche nicht wissen muss,
