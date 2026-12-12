@@ -25,7 +25,7 @@ from PySide6.QtCore import (QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThre
 from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFrame,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
                                QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
                                QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFr
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
+import paramod_browse as br  # noqa: E402
+import paramod_curseforge as cf  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
 
@@ -87,6 +89,12 @@ QMenu::separator { height: 1px; background: rgba(255,255,255,30); margin: 4px 8p
 QCheckBox::indicator { width: 18px; height: 18px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,90); background: rgba(255,255,255,20); }
 QCheckBox::indicator:checked { background: rgba(124,156,255,220); }
+QComboBox { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
+  padding: 6px 10px; min-width: 110px; }
+QComboBox:hover { border-color: rgba(150,178,255,160); }
+QComboBox::drop-down { border: none; width: 22px; }
+QComboBox QAbstractItemView { background: #1d2033; border: 1px solid rgba(255,255,255,40);
+  selection-background-color: rgba(124,156,255,120); outline: 0; padding: 4px; }
 """
 
 
@@ -274,6 +282,34 @@ class Bridge(QObject):
     progress = Signal(int, int)
     finished = Signal(object, object, object)  # ergebnis, fehler, callback-paar
     preview = Signal(str, str)                   # mod-name, bildpfad ("" = keins)
+    image = Signal(str, str)                     # bild-url, lokaler pfad ("" = keins)
+    bg = Signal(object, object, object)          # callback, ergebnis, fehler (leise Hintergrundarbeit)
+
+
+class BgJob(QRunnable):
+    """Wie Job, aber ohne Fortschrittsbalken und ohne die Oberfläche zu sperren (Suche, Kategorien)."""
+    def __init__(self, fn, bridge: Bridge, callback) -> None:
+        super().__init__()
+        self.fn, self.bridge, self.callback = fn, bridge, callback
+
+    def run(self) -> None:
+        try:
+            self.bridge.bg.emit(self.callback, self.fn(), None)
+        except Exception as e:  # noqa: BLE001
+            self.bridge.bg.emit(self.callback, None, e)
+
+
+class ImageJob(QRunnable):
+    def __init__(self, url: str, bridge: Bridge) -> None:
+        super().__init__()
+        self.url, self.bridge = url, bridge
+
+    def run(self) -> None:
+        try:
+            path = pv._cached_download(self.url)
+        except Exception:  # noqa: BLE001
+            path = None
+        self.bridge.image.emit(self.url, str(path or ""))
 
 
 class Job(QRunnable):
@@ -382,6 +418,77 @@ class ModDelegate(QStyledItemDelegate):
         p.restore()
 
 
+# =========================================================================== Stöbern (Karten)
+
+CARD = QSize(212, 206)
+CARD_IMG = QSize(196, 110)
+
+
+def short_num(n) -> str:
+    n = int(n or 0)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f} Mio".replace(".", ",")
+    if n >= 10_000:
+        return f"{n // 1000} Tsd"
+    return f"{n:,}".replace(",", ".")
+
+
+class BrowseDelegate(QStyledItemDelegate):
+    def __init__(self, app: "MainWindow") -> None:
+        super().__init__()
+        self.app = app
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        return CARD
+
+    def paint(self, p: QPainter, option, index) -> None:
+        it = index.data(Qt.UserRole)
+        if not it:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(option.rect).adjusted(4, 4, -4, -4)
+        sel = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        path = QPainterPath()
+        path.addRoundedRect(r, 18, 18)
+        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 26 if hover else 14))
+        p.setPen(QPen(QColor(150, 178, 255, 200) if sel else QColor(255, 255, 255, 34), 1))
+        p.drawPath(path)
+
+        ix, iy = int(r.left()) + 4, int(r.top()) + 4
+        p.drawPixmap(ix, iy, self.app.net_thumb(it["thumb_url"], it["name"], CARD_IMG, 14))
+        if it.get("installed"):
+            txt = "installiert"
+            fm = p.fontMetrics()
+            badge = QRectF(ix + 8, iy + 8, fm.horizontalAdvance(txt) + 18, 22)
+            bp = QPainterPath()
+            bp.addRoundedRect(badge, 11, 11)
+            p.fillPath(bp, QColor(20, 40, 30, 200))
+            p.setPen(QPen(QColor(OK.red(), OK.green(), OK.blue(), 200), 1))
+            p.drawPath(bp)
+            p.setPen(OK)
+            p.drawText(badge, Qt.AlignCenter, txt)
+
+        x, w = r.left() + 12, r.width() - 24
+        y = iy + CARD_IMG.height() + 8
+        f = QFont(option.font)
+        f.setWeight(QFont.DemiBold)
+        f.setPointSizeF(f.pointSizeF() * 1.05)
+        p.setFont(f)
+        p.setPen(TEXT)
+        p.drawText(QRectF(x, y, w, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(it["name"], Qt.ElideRight, int(w)))
+        p.setFont(option.font)
+        p.setPen(MUTED)
+        p.drawText(QRectF(x, y + 22, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(f"von {it['author'] or '?'}", Qt.ElideRight, int(w)))
+        stats = f"⬇ {short_num(it['downloads'])}   ♥ {short_num(it['likes'])}"
+        p.drawText(QRectF(x, y + 42, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(stats, Qt.ElideRight, int(w)))
+        p.restore()
+
+
 # =========================================================================== Hauptfenster
 
 class MainWindow(QMainWindow):
@@ -398,6 +505,8 @@ class MainWindow(QMainWindow):
         self.bridge.progress.connect(self._on_progress)
         self.bridge.finished.connect(self._on_finished)
         self.bridge.preview.connect(self._on_preview)
+        self.bridge.image.connect(self._on_image)
+        self.bridge.bg.connect(lambda cb, res, err: cb(res, err))
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.preview_pool = QThreadPool(self)
@@ -407,6 +516,17 @@ class MainWindow(QMainWindow):
         self._images: dict[str, QPixmap | None] = {}  # name -> Originalbild (None = keins)
         self._thumbs: dict[tuple, QPixmap] = {}
         self._asked: set[str] = set()
+        # Stöbern
+        self.image_pool = QThreadPool(self)
+        self.image_pool.setMaxThreadCount(3)
+        self._net_images: dict[str, QPixmap | None] = {}   # url -> Bild (None = keins)
+        self._net_thumbs: dict[tuple, QPixmap] = {}
+        self._img_pending: set[str] = set()
+        self._b_items: list[dict] = []
+        self._b_total = 0
+        self._b_token = 0
+        self._b_source = "nexus"
+        self._b_loading = False
         self._build()
         self._state_mtime = self._mtime()
         self._watch = QTimer(self, interval=2000, timeout=self._watch_state)
@@ -429,7 +549,8 @@ class MainWindow(QMainWindow):
         tabs, tl = glass_box(QHBoxLayout, margins=(4, 4, 4, 4), radius=22, tint=14, shadow=False)
         tl.setSpacing(2)
         self.tab_btns: dict[str, QPushButton] = {}
-        for key, text in (("mods", "Mods"), ("loader", "Loader"), ("settings", "Einstellungen")):
+        for key, text in (("mods", "Mods"), ("browse", "Stöbern"), ("loader", "Loader"),
+                          ("settings", "Einstellungen")):
             b = prop(QPushButton(text), tab=True)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
@@ -443,8 +564,8 @@ class MainWindow(QMainWindow):
         root.addLayout(head)
 
         self.stack = QStackedWidget()
-        self.pages = {"mods": self._build_mods(), "loader": self._build_loader(),
-                      "settings": self._build_settings()}
+        self.pages = {"mods": self._build_mods(), "browse": self._build_browse(),
+                      "loader": self._build_loader(), "settings": self._build_settings()}
         for w in self.pages.values():
             self.stack.addWidget(w)
         root.addWidget(self.stack, 1)
@@ -464,6 +585,8 @@ class MainWindow(QMainWindow):
         for k, b in self.tab_btns.items():
             b.setChecked(k == key)
         self.stack.setCurrentWidget(self.pages[key])
+        if key == "browse" and not self._b_items and not self._b_loading:
+            self.browse_search()  # beim ersten Öffnen gleich die beliebtesten zeigen
 
     def say(self, text: str) -> None:
         self.status.setText(text)
@@ -534,6 +657,11 @@ class MainWindow(QMainWindow):
             if m["nexus"].get("latest"):
                 return f"Update: {m['nexus']['latest'].get('version') or 'neu'}", WARN
             return ("Nexus · aktuell" if m["nexus"].get("checked_at") else "Nexus"), OK
+        if m.get("curseforge"):
+            if m["curseforge"].get("latest"):
+                return f"Update: {m['curseforge']['latest'].get('version') or 'neu'}", WARN
+            return ("CurseForge · aktuell" if m["curseforge"].get("checked_at") else "CurseForge"), \
+                QColor(241, 100, 54)
         if m["update_url"]:
             return "Link", QColor(200, 200, 220)
         return "lokal", QColor(200, 200, 220)
@@ -607,6 +735,11 @@ class MainWindow(QMainWindow):
             src = f"Nexus: {nxm.get('title') or 'Mod ' + str(nxm.get('mod_id'))}"
             if nxm.get("latest"):
                 src += f"\nUpdate verfügbar: {nxm['latest'].get('version') or nxm['latest'].get('name')}"
+        elif m.get("curseforge"):
+            c = m["curseforge"]
+            src = f"CurseForge: {c.get('title') or 'Mod ' + str(c.get('mod_id'))}"
+            if c.get("latest"):
+                src += f"\nUpdate verfügbar: {c['latest'].get('version')}"
         else:
             src = m["update_url"] or "Lokal installiert, keine Quelle verknüpft."
         self.d_source.setText(src)
@@ -642,11 +775,14 @@ class MainWindow(QMainWindow):
         self.btn_remove.setEnabled(bool(allsel) and idle)
         self.btn_web.setEnabled(len(allsel) == 1 and bool(allsel[0]["workshop"] or allsel[0]["nexus"]
                                                           or allsel[0]["update_url"]))
-        has_upd = any((m["nexus"] or {}).get("latest") for m in self._mods.values())
+        has_upd = any((m["nexus"] or {}).get("latest") or (m.get("curseforge") or {}).get("latest")
+                      for m in self._mods.values())
         self.btn_get_update.setVisible(has_upd)
         self.btn_get_update.setEnabled(has_upd and idle)
         self.btn_updates.setEnabled(idle)
         self.btn_install.setEnabled(idle)
+        if hasattr(self, "b_install"):
+            self.b_install.setEnabled(idle and self._browse_item() is not None)
 
     def ask(self, title: str, text: str, warn: bool = False) -> bool:
         icon = QMessageBox.Warning if warn else QMessageBox.Question
@@ -804,35 +940,59 @@ class MainWindow(QMainWindow):
                       done=lambda info: f"Verknüpft mit „{info.get('name')}“. Jetzt „Updates prüfen“.")
 
     def check_updates(self) -> None:
-        if self._need_key():
+        use_cf = cf.available() and bool(cf.installed())
+        if not use_cf and self._need_key():
             return
+        use_nx = bool(nx.get_key())
 
         def job():
-            for n, meta in pm.load_state()["mods"].items():
-                if not meta.get("nexus") and meta.get("source"):
-                    try:
-                        nx.identify(n)
-                    except pm.ParamodError:
-                        pass
-            return nx.check_updates(progress=self._progress)
+            res = []
+            if use_nx:
+                for n, meta in pm.load_state()["mods"].items():
+                    if not meta.get("nexus") and not meta.get("curseforge") and meta.get("source"):
+                        try:
+                            nx.identify(n)
+                        except pm.ParamodError:
+                            pass
+                res += nx.check_updates(progress=self._progress)
+            if use_cf:
+                with nx._Lock():
+                    res += cf.check_updates()
+            return res
 
         def done(res):
             if not res:
-                return ("Keine Mod mit Nexus verknüpft. Über „Mod Manager Download“ installieren oder "
-                        "Rechtsklick → Mit Nexus verknüpfen.")
+                return ("Keine Mod mit Nexus oder CurseForge verknüpft. Über „Stöbern“ oder „Mod Manager "
+                        "Download“ installieren, oder Rechtsklick → Mit Nexus verknüpfen.")
             n = sum(r["update"] for r in res)
             left = nx.rate_limits.get("X-RL-Daily-Remaining")
-            return (f"{n} Update(s) gefunden." if n else f"Alle {len(res)} Nexus-Mods aktuell. Langweilig.") + \
+            return (f"{n} Update(s) gefunden." if n else f"Alle {len(res)} Mods aktuell. Langweilig.") + \
                 (f"  (Nexus-Kontingent heute: {left})" if left is not None else "")
-        self._run("Suche Updates bei Nexus …", job, done=done)
+        self._run("Suche Updates …", job, done=done)
 
     def get_updates(self, items: list[dict] | None = None) -> None:
-        todo = items or [m for m in self._mods.values() if (m["nexus"] or {}).get("latest")]
+        todo = items or [m for m in self._mods.values()
+                         if (m["nexus"] or {}).get("latest") or (m.get("curseforge") or {}).get("latest")]
+        cf_todo = [m for m in todo if (m.get("curseforge") or {}).get("latest")]
+        nx_todo = [m for m in todo if (m["nexus"] or {}).get("latest")]
+        direct = nx_todo if nx.is_premium() else []
+        if cf_todo or direct:
+            def job():
+                n = 0
+                for m in cf_todo:
+                    try:
+                        with nx._Lock():
+                            cf.install(m["curseforge"]["mod_id"], progress=self._progress)
+                        n += 1
+                    except cf.NotDistributable as e:
+                        pm.open_url(e.url)
+                for m in direct:
+                    nx.update_mod(m["name"], self._progress)  # sperrt selbst
+                    n += 1
+                return n
+            self._run("Lade Updates …", job, done=lambda n: f"{n} Mod(s) aktualisiert.")
+        todo = [m for m in nx_todo if m not in direct]
         if not todo:
-            return
-        if nx.is_premium():
-            self._run("Lade Updates …", lambda: [nx.update_mod(m["name"], self._progress) for m in todo],
-                      done=lambda _: f"{len(todo)} Mod(s) aktualisiert.")
             return
         if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
                 "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
@@ -862,6 +1022,329 @@ class MainWindow(QMainWindow):
                                     "„Einstellungen“ kannst du ihn selbst setzen.")
             return
         open_path(d)
+
+    # ------------------------------------------------------------------ Stöbern
+    def _build_browse(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
+
+        bar, bl = glass_box(QHBoxLayout, margins=(10, 8, 10, 8), radius=22, tint=16, shadow=False)
+        seg, sl = glass_box(QHBoxLayout, margins=(3, 3, 3, 3), radius=18, tint=10, shadow=False)
+        sl.setSpacing(2)
+        self.src_btns: dict[str, QPushButton] = {}
+        for key, text in br.SOURCES.items():
+            b = prop(QPushButton(text), tab=True)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self._set_source(k))
+            sl.addWidget(b)
+            self.src_btns[key] = b
+        bl.addWidget(seg)
+        self.b_query = QLineEdit()
+        self.b_query.setPlaceholderText("Mods suchen … (Enter)")
+        self.b_query.setClearButtonEnabled(True)
+        self.b_query.returnPressed.connect(self.browse_search)
+        bl.addWidget(self.b_query, 1)
+        self.b_sort = QComboBox()
+        self.b_sort.addItems(list(br.SORTS))
+        self.b_sort.currentIndexChanged.connect(lambda _: self.browse_search())
+        bl.addWidget(self.b_sort)
+        self.b_cat = QComboBox()
+        self.b_cat.addItem("Alle Kategorien", None)
+        self.b_cat.currentIndexChanged.connect(lambda _: self.browse_search())
+        bl.addWidget(self.b_cat)
+        bl.addWidget(button("Suchen", self.browse_search, accent=True))
+        outer.addWidget(bar)
+
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        left, ll = glass_box(margins=(10, 10, 10, 12))
+        self.b_list = QListWidget()
+        self.b_list.setViewMode(QListWidget.IconMode)
+        self.b_list.setResizeMode(QListWidget.Adjust)
+        self.b_list.setMovement(QListWidget.Static)
+        self.b_list.setUniformItemSizes(True)
+        self.b_list.setGridSize(CARD + QSize(4, 4))
+        self.b_list.setSpacing(0)
+        self.b_list.setItemDelegate(BrowseDelegate(self))
+        self.b_list.setMouseTracking(True)
+        self.b_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.b_list.verticalScrollBar().setSingleStep(24)
+        self.b_list.viewport().setAutoFillBackground(False)
+        self.b_list.itemSelectionChanged.connect(self._browse_selected)
+        self.b_list.itemDoubleClicked.connect(lambda _: self.browse_install())
+        self.b_list.verticalScrollBar().valueChanged.connect(self._browse_scrolled)
+        ll.addWidget(self.b_list, 1)
+        self.b_empty_box = QWidget()
+        eb = QVBoxLayout(self.b_empty_box)
+        eb.addStretch(1)
+        self.b_empty = label("", muted=True, wrap=True)
+        self.b_empty.setAlignment(Qt.AlignCenter)
+        eb.addWidget(self.b_empty)
+        eb.addSpacing(10)
+        self.b_keybtn = button("CurseForge-Key eintragen", lambda: self.show_page("settings"), accent=True)
+        eb.addWidget(self.b_keybtn, 0, Qt.AlignHCenter)
+        eb.addStretch(1)
+        ll.addWidget(self.b_empty_box, 1)
+        foot = QHBoxLayout()
+        foot.setContentsMargins(6, 4, 6, 0)
+        self.b_count = label("", muted=True)
+        foot.addWidget(self.b_count, 1)
+        self.b_more = button("Mehr laden", self.browse_more)
+        foot.addWidget(self.b_more)
+        ll.addLayout(foot)
+        row.addWidget(left, 1)
+
+        self.b_detail, dl = glass_box(margins=(14, 14, 14, 16))
+        self.b_detail.setFixedWidth(320)
+        self.b_big = QLabel()
+        self.b_big.setFixedSize(292, 164)
+        self.b_big.setAlignment(Qt.AlignCenter)
+        dl.addWidget(self.b_big)
+        dl.addSpacing(6)
+        self.b_title = label("", h2=True, wrap=True)
+        self.b_meta = label("", muted=True, wrap=True)
+        self.b_summary = label("", wrap=True)
+        self.b_hint = label("", muted=True, wrap=True)
+        for w in (self.b_title, self.b_meta, self.b_summary, self.b_hint):
+            w.setWordWrap(True)
+            w.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            dl.addWidget(w)
+        dl.addStretch(1)
+        self.b_install = button("Installieren", self.browse_install, accent=True)
+        self.b_open = button("Seite öffnen", self.browse_open)
+        r = QHBoxLayout()
+        r.addWidget(self.b_install, 1)
+        r.addWidget(self.b_open)
+        dl.addLayout(r)
+        row.addWidget(self.b_detail)
+        outer.addLayout(row, 1)
+
+        self._set_source("nexus", search=False)
+        return page
+
+    def _set_source(self, source: str, search: bool = True) -> None:
+        self._b_source = source
+        for k, b in self.src_btns.items():
+            b.setChecked(k == source)
+        self.b_cat.blockSignals(True)
+        self.b_cat.clear()
+        self.b_cat.addItem("Alle Kategorien", None)
+        self.b_cat.blockSignals(False)
+        self._b_items, self._b_total = [], 0
+        self.b_list.clear()
+        if source == "curseforge" and not cf.available():
+            self._browse_state("CurseForge braucht einen API-Key, und den gibt's nur per Antrag. "
+                               "Sobald er da ist, in den Einstellungen eintragen, dann geht hier "
+                               "alles von allein.", key_button=True)
+            return
+        self._browse_state("")
+
+        def got(cats, err):
+            if err or self._b_source != source:
+                return
+            cur = self.b_cat.currentData()
+            self.b_cat.blockSignals(True)
+            self.b_cat.clear()
+            self.b_cat.addItem("Alle Kategorien", None)
+            for name, val in cats or []:
+                self.b_cat.addItem(name, val)
+            i = self.b_cat.findData(cur)
+            self.b_cat.setCurrentIndex(max(i, 0))
+            self.b_cat.blockSignals(False)
+        self.pool.start(BgJob(lambda: br.categories(source), self.bridge, got))
+        if search:
+            self.browse_search()
+
+    def _browse_state(self, text: str, key_button: bool = False) -> None:
+        """Hinweistext statt Liste (leer, Fehler, Key fehlt) oder zurück zur Liste (text = "")."""
+        self.b_empty.setText(text)
+        self.b_empty_box.setVisible(bool(text))
+        self.b_keybtn.setVisible(key_button)
+        self.b_list.setVisible(not text)
+        self.b_more.setVisible(False if text else self._b_total > len(self._b_items))
+        if text:
+            self.b_count.setText("")
+        self._browse_selected()
+
+    def browse_search(self, more: bool = False) -> None:
+        source = self._b_source
+        if source == "curseforge" and not cf.available():
+            self._set_source(source, search=False)
+            return
+        if not more:
+            self._b_token += 1
+            self._b_items, self._b_total = [], 0
+            self.b_list.clear()
+        token = self._b_token
+        term, sort, cat = self.b_query.text(), self.b_sort.currentText(), self.b_cat.currentData()
+        adult = bool(pm.load_state()["settings"].get("browse_adult"))
+        offset = len(self._b_items)
+        self._b_loading = True
+        self.b_more.setEnabled(False)
+        self.b_count.setText("Frage " + br.SOURCES[source] + " …")
+        if not more:
+            self._browse_state("")
+            self.b_count.setText("Frage " + br.SOURCES[source] + " …")
+
+        def got(res, err):
+            if token != self._b_token or source != self._b_source:
+                return  # veraltete Antwort, inzwischen wurde neu gesucht
+            self._b_loading = False
+            self.b_more.setEnabled(True)
+            if err:
+                if not self._b_items:
+                    self._browse_state(f"Hat nicht geklappt:\n{err}")
+                else:
+                    self.say(f"Fehler: {err}")
+                return
+            items, total = res
+            self._b_total = total
+            self._b_items.extend(items)
+            for it in items:
+                w = QListWidgetItem()
+                w.setData(Qt.UserRole, it)
+                w.setSizeHint(CARD)
+                self.b_list.addItem(w)
+                self._want_image(it.get("thumb_url"))
+            if not self._b_items:
+                self._browse_state("Nichts gefunden. Entweder gibt's die Mod nicht, oder du hast dich "
+                                   "vertippt. Statistisch eher Letzteres.")
+                return
+            self._browse_state("")
+            self.b_count.setText(f"{len(self._b_items)} von {total} · {br.SOURCES[source]}")
+        self.pool.start(BgJob(lambda: br.search(source, term, sort, cat, offset, br.PAGE_SIZE, adult),
+                              self.bridge, got))
+
+    def browse_more(self) -> None:
+        if not self._b_loading and self._b_total > len(self._b_items):
+            self.browse_search(more=True)
+
+    def _browse_scrolled(self, value: int) -> None:
+        sb = self.b_list.verticalScrollBar()
+        if sb.maximum() and value >= sb.maximum() - 40:
+            self.browse_more()  # unten angekommen: nachladen
+
+    def _browse_item(self) -> dict | None:
+        sel = self.b_list.selectedItems()
+        return sel[0].data(Qt.UserRole) if sel else None
+
+    def _browse_selected(self) -> None:
+        it = self._browse_item()
+        if not it:
+            self.b_big.setPixmap(placeholder(br.SOURCES[self._b_source], self.b_big.size(), 16))
+            self.b_title.setText(br.SOURCES[self._b_source])
+            self.b_meta.setText("Mod anklicken für Details. Doppelklick installiert.")
+            self.b_summary.setText("")
+            self.b_hint.setText("")
+            self.b_install.setText("Installieren")
+            self.b_install.setEnabled(False)
+            self.b_open.setEnabled(False)
+            return
+        self._want_image(it.get("image_url"))
+        img_url = it.get("image_url") if self._net_images.get(it.get("image_url") or "") else it.get("thumb_url")
+        self.b_big.setPixmap(self.net_thumb(img_url, it["name"], self.b_big.size(), 16))
+        self.b_title.setText(it["name"])
+        bits = [f"von {it['author'] or '?'}"]
+        if it.get("version"):
+            bits.append(f"Version {it['version']}")
+        if it.get("category"):
+            bits.append(it["category"])
+        bits.append(f"{short_num(it['downloads'])} Downloads · {short_num(it['likes'])} {it['likes_label']}")
+        if it.get("updated"):
+            bits.append(f"aktualisiert {it['updated']}")
+        self.b_meta.setText("\n".join(bits))
+        self.b_summary.setText(it.get("summary") or "")
+        text, hint = self._install_label(it)
+        self.b_install.setText(text)
+        self.b_install.setEnabled(not self._busy)
+        self.b_open.setEnabled(True)
+        self.b_hint.setText(hint)
+
+    def _install_label(self, it: dict) -> tuple[str, str]:
+        again = bool(it.get("installed"))
+        inst = f"Installiert als {it['installed']}. " if again else ""
+        if it["source"] == "curseforge":
+            if not it.get("distributable", True):
+                return "Auf CurseForge laden", inst + ("Der Autor erlaubt Downloads nur über CurseForge "
+                                                       "selbst. Zip dort laden, dann „Mod installieren“.")
+            return ("Neu installieren" if again else "Installieren"), inst + "Lädt direkt über die CurseForge-API."
+        if nx.is_premium():
+            return ("Neu installieren" if again else "Installieren"), inst + "Premium: lädt direkt."
+        return "Über Nexus laden", inst + ("Ohne Premium lädt nur Nexus selbst: Seite öffnet sich, dort "
+                                           "„Mod Manager Download“ klicken, paramod installiert den Rest.")
+
+    def browse_install(self) -> None:
+        it = self._browse_item()
+        if not it or self._busy:
+            return
+        if it["source"] == "curseforge" and not it.get("distributable", True):
+            pm.open_url(it["page_url"])
+            self.say("Geöffnet. Der Autor will, dass du über CurseForge lädst. Respektieren wir mal.")
+            return
+        if it["source"] == "nexus" and not nx.is_premium():
+            if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
+                    "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
+                    "eingetragen. Jetzt eintragen?"):
+                self._register_nxm()
+            pm.open_url(nx.mod_page(it["id"]))
+            self.say(f"„{it['name']}“: im Browser „Mod Manager Download“ klicken, paramod übernimmt.")
+            return
+
+        def done(res):
+            name, url = res
+            if url:
+                pm.open_url(url)
+                return "Download hier nicht erlaubt, Seite geöffnet."
+            self._mark_installed(it, name)
+            return f"Installiert: {name}"
+        self._run(f"Lade „{it['name']}“ …", lambda: br.install(it, self._progress), done=done)
+
+    def _mark_installed(self, it: dict, name: str) -> None:
+        """Qt gibt Kopien der Item-Daten raus, deshalb Karte und Liste ausdrücklich nachziehen."""
+        for i in range(self.b_list.count()):
+            w = self.b_list.item(i)
+            d = w.data(Qt.UserRole)
+            if d and d["source"] == it["source"] and d["id"] == it["id"]:
+                d["installed"] = name
+                w.setData(Qt.UserRole, d)
+        for d in self._b_items:
+            if d["source"] == it["source"] and d["id"] == it["id"]:
+                d["installed"] = name
+        self._browse_selected()
+
+    def browse_open(self) -> None:
+        it = self._browse_item()
+        if it:
+            pm.open_url(it["page_url"])
+
+    # Netzbilder (Stöbern)
+    def _want_image(self, url: str | None) -> None:
+        if url and url not in self._net_images and url not in self._img_pending:
+            self._img_pending.add(url)
+            self.image_pool.start(ImageJob(url, self.bridge))
+
+    def _on_image(self, url: str, path: str) -> None:
+        self._img_pending.discard(url)
+        pix = QPixmap(path) if path else None
+        self._net_images[url] = pix if pix and not pix.isNull() else None
+        self._net_thumbs = {k: v for k, v in self._net_thumbs.items() if k[0] != url}
+        self.b_list.viewport().update()
+        it = self._browse_item()
+        if it and url in (it.get("image_url"), it.get("thumb_url")):
+            self._browse_selected()
+
+    def net_thumb(self, url: str | None, name: str, size: QSize, radius: int) -> QPixmap:
+        img = self._net_images.get(url or "")
+        key = (url or name, size.width(), size.height(), img is not None)
+        if key not in self._net_thumbs:
+            if len(self._net_thumbs) > 600:
+                self._net_thumbs.clear()
+            self._net_thumbs[key] = (rounded_pixmap(img, size, radius) if img is not None
+                                     else placeholder(name, size, radius))
+        return self._net_thumbs[key]
 
     # ------------------------------------------------------------------ Loader
     def _scroll_page(self) -> tuple[QScrollArea, QVBoxLayout]:
@@ -1023,7 +1506,31 @@ class MainWindow(QMainWindow):
         r.addWidget(self.btn_nxm)
         nl.addLayout(r)
         self._update_nexus_card()
+        self.chk_adult = QCheckBox("Beim Stöbern auch Mods ab 18 zeigen")
+        self.chk_adult.setChecked(bool(settings.get("browse_adult")))
+        self.chk_adult.toggled.connect(self._set_adult)
+        nl.addWidget(self.chk_adult)
         lay.addWidget(n)
+
+        c2, cl2 = glass_box()
+        cl2.addWidget(label("CurseForge", h2=True))
+        t = label("Für Stöbern, Downloads und Updates von CurseForge. Den Key gibt's nur per Antrag "
+                  f"(CurseForge for Studios). Liegt nur lokal in {cf.KEY_FILE} (nur für dich lesbar). "
+                  "Ohne Key bleibt CurseForge einfach aus.", muted=True)
+        t.setWordWrap(True)
+        cl2.addWidget(t)
+        r = QHBoxLayout()
+        r.addWidget(label("API-Key"))
+        self.cf_edit = QLineEdit(cf.get_key() or "")
+        self.cf_edit.setEchoMode(QLineEdit.Password)
+        r.addWidget(self.cf_edit, 1)
+        r.addWidget(button("Konsole", lambda: pm.open_url(cf.KEY_PAGE)))
+        r.addWidget(button("Prüfen && speichern", self._save_cf_key, accent=True))
+        cl2.addLayout(r)
+        self.cf_lbl = label("", muted=True)
+        cl2.addWidget(self.cf_lbl)
+        self._update_cf_card()
+        lay.addWidget(c2)
 
         a, al = glass_box()
         al.addWidget(label("Aussehen", h2=True))
@@ -1079,6 +1586,48 @@ class MainWindow(QMainWindow):
             self._asked -= {n for n, m in self._mods.items() if m["nexus"]}  # jetzt gibt's Nexus-Bilder
             return f"Key passt: {u.get('name')}, Premium: {'ja' if u.get('is_premium') else 'nein'}."
         self._run("Prüfe Key bei Nexus …", job, done=done)
+
+    def _set_adult(self, on: bool) -> None:
+        state = pm.load_state()
+        if on:
+            state["settings"]["browse_adult"] = True
+        else:
+            state["settings"].pop("browse_adult", None)
+        pm.save_state(state)
+        br.clear_cache()
+        if self._b_source == "nexus" and self._b_items:
+            self.browse_search()
+
+    def _save_cf_key(self) -> None:
+        key = self.cf_edit.text().strip()
+        if not key:
+            cf.set_key(None)
+            br.clear_cache()
+            self._update_cf_card()
+            self.say("CurseForge-Key gelöscht.")
+            return
+
+        def job():
+            gid = cf.validate_key(key)
+            cf.set_key(key, gid)
+            return gid
+
+        def done(gid):
+            br.clear_cache()
+            self._update_cf_card()
+            if self._b_source == "curseforge":
+                self._set_source("curseforge")
+            return f"CurseForge-Key passt. Paralives hat dort die ID {gid}. Ab zum Stöbern."
+        self._run("Prüfe Key bei CurseForge …", job, done=done)
+
+    def _update_cf_card(self) -> None:
+        meta = cf._meta()
+        if not cf.get_key():
+            self.cf_lbl.setText("Kein Key gesetzt. CurseForge ist aus.")
+        elif meta.get("game_id"):
+            self.cf_lbl.setText(f"Key gesetzt und geprüft · Paralives-ID {meta['game_id']}")
+        else:
+            self.cf_lbl.setText("Key gesetzt (noch nicht geprüft)")
 
     def _update_nexus_card(self) -> None:
         meta = nx._key_meta()

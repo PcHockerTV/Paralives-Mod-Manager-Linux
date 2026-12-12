@@ -6,6 +6,7 @@ Woher die Bilder kommen, in dieser Reihenfolge:
      größte Bild in den obersten zwei Ebenen). Kostet nichts, braucht kein Netz.
   2. Nexus: picture_url aus der Mod-Info (braucht den API-Key, wird einmal geholt und gemerkt).
   3. Steam Workshop: preview_url aus GetPublishedFileDetails (öffentlich, ohne Key).
+  4. CurseForge: Logo-URL, die beim Installieren gemerkt wurde.
 
 Heruntergeladene Bilder landen in ~/.cache/paramod/previews. Für die Anzeige baut thumbnail()
 ein PNG in passender Größe. Tk 8.6 kann von sich aus nur PNG/GIF; JPG/WebP wandelt Pillow um,
@@ -129,7 +130,12 @@ def find_preview(m: dict, online: bool = True) -> Path | None:
     img = local_image(mod_path(m))
     if img or not online:
         return img
-    url = workshop_preview_url(m) if m.get("workshop") else nexus_picture_url(m)
+    if m.get("workshop"):
+        url = workshop_preview_url(m)
+    elif m.get("curseforge"):
+        url = (m["curseforge"] or {}).get("logo")  # beim Installieren gemerkt, kostet keine Anfrage
+    else:
+        url = nexus_picture_url(m)
     return _cached_download(url) if url else None
 
 
