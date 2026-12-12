@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """paramod – ein kleiner Mod Manager für Paralives, Linux-first (Steam/Proton).
 
-Prototyp. Nur Python-Standardbibliothek, keine Abhängigkeiten.
+Kern + Kommandozeile. Die GUI (paramod_gui.py) benutzt dieselben Funktionen.
+Nur Python-Standardbibliothek, keine Abhängigkeiten.
 
 ANNAHMEN (bitte prüfen, siehe README.md):
   * Paralives läuft unter Linux via Proton, Steam-AppID 1118520.
   * Mods liegen im Prefix unter .../AppData/LocalLow/Paralives/Paralives
     (Fallback: .../LocalLow/Paralives/Mods, falls nur der existiert).
   * Eine Mod = ein Ordner namens <Name>.mod direkt im Mods-Ordner.
+  * Script-Mods = BepInEx-5-Plugins in <Spielordner>/BepInEx/plugins.
+  * BepInEx 5 (Unity Mono, win x64) und der Configuration Manager kommen direkt von den
+    offiziellen GitHub-Releases. Script-Mods ziehen BepInEx automatisch nach.
   * Workshop-Mods (steamapps/workshop/content/1118520) werden nur angezeigt.
-  * "Deaktivieren" = Mod aus dem Mods-Ordner in einen Parkplatz-Ordner verschieben.
-    Das Spiel sieht sie dann gar nicht mehr. Der In-Game-Schalter bleibt unberührt.
+  * "Deaktivieren" = Mod in einen Parkplatz-Ordner verschieben. Das Spiel sieht sie dann nicht.
 """
 from __future__ import annotations
 
@@ -22,17 +25,25 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.request
 import zipfile
 from pathlib import Path
 
+__version__ = "0.2.0"
+
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
-# Kandidaten in Prioritätsreihenfolge. Steam-Forum sagt "Paralives/Paralives" mit *.mod-Ordnern,
-# ein Community-Guide sagt "Paralives/Mods". Wir nehmen den, der existiert; sonst den ersten.
+# Steam-Forum sagt "Paralives/Paralives" mit *.mod-Ordnern, ein Community-Guide "Paralives/Mods".
 MOD_SUBDIRS = ["Paralives", "Mods"]
 STATE_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "paramod"
 DISABLED_DIR = STATE_DIR / "disabled"
+DISABLED_PLUGINS_DIR = STATE_DIR / "disabled-plugins"
+DOWNLOAD_DIR = STATE_DIR / "downloads"
 STATE_FILE = STATE_DIR / "state.json"
+
+PROTON_LAUNCH_OPTION = 'WINEDLLOVERRIDES="winhttp=n,b" %command%'
+
+USER_AGENT = f"paramod/{__version__} (+https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux)"
 
 STEAM_ROOTS = [
     Path.home() / ".steam/steam",
@@ -41,15 +52,57 @@ STEAM_ROOTS = [
     Path.home() / "snap/steam/common/.local/share/Steam",                # Snap
 ]
 
+# Loader und gemeinsame Abhängigkeiten, die paramod selbst laden darf: nur offizielle GitHub-Releases
+# mit freier Lizenz. Mod-spezifische Abhängigkeiten von Nexus (z. B. MasterCore, ParaScript) kommen
+# später über den nxm://-Weg, bis dahin per Zip.
+# Stand 12/2026: praktisch jede Paralives-Script-Mod verlangt nur BepInEx 5 (Mono, x64).
+LOADERS = {
+    "bepinex": {
+        "title": "BepInEx 5",
+        "repo": "BepInEx/BepInEx",
+        "license": "MIT",
+        "about": "Pflicht für alle Script-Mods (Unity Mono, Windows x64, läuft über Proton).",
+        "tag_prefix": "5.",
+        "asset": lambda n: n.endswith(".zip") and ("win_x64" in n or n.startswith("BepInEx_x64_")),
+        # Fallback, falls die GitHub-API nicht will (Rate-Limit o. ä.). Von Mod-Autoren getestete Version.
+        "fallback": ("5.4.23.5", "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/"
+                                 "BepInEx_win_x64_5.4.23.5.zip"),
+        "markers": ("winhttp.dll", "BepInEx/core/BepInEx.dll"),
+        "requires": None,
+        "recommended": True,
+    },
+    "configmanager": {
+        "title": "Configuration Manager",
+        "repo": "BepInEx/BepInEx.ConfigurationManager",
+        "license": "LGPL-3.0",
+        "about": "Einstellungsmenü im Spiel (F1) für Script-Mods, die Optionen haben. "
+                 "ANNAHME: läuft mit Paralives, nicht im echten Spiel getestet.",
+        "tag_prefix": "",
+        "asset": lambda n: n.endswith(".zip") and "BepInEx5" in n,
+        "fallback": ("19.1", "https://github.com/BepInEx/BepInEx.ConfigurationManager/releases/download/"
+                             "v19.1/BepInEx.ConfigurationManager_BepInEx5_v19.1.zip"),
+        "markers": ("BepInEx/plugins/ConfigurationManager/ConfigurationManager.dll",),
+        "plugin_dir": "ConfigurationManager",  # nicht nochmal als Script-Mod in der Liste zeigen
+        "requires": "bepinex",
+        "recommended": True,
+    },
+}
+
+
+class ParamodError(Exception):
+    """Fehler, die dem Nutzer angezeigt werden (CLI: Meldung, GUI: Dialog)."""
+
 
 # --------------------------------------------------------------------------- Pfade
+
+def steam_roots() -> list[Path]:
+    return [r for r in STEAM_ROOTS if r.exists()]
+
 
 def steam_libraries() -> list[Path]:
     """Alle Steam-Bibliotheken finden (inkl. Zusatzlaufwerke aus libraryfolders.vdf)."""
     libs: list[Path] = []
-    for root in STEAM_ROOTS:
-        if not root.exists():
-            continue
+    for root in steam_roots():
         libs.append(root.resolve())
         vdf = root / "steamapps/libraryfolders.vdf"
         if vdf.is_file():
@@ -64,8 +117,16 @@ def steam_libraries() -> list[Path]:
     return out
 
 
+def _setting(key: str) -> str | None:
+    """Manuell gesetzte Pfade aus der GUI (Einstellungen)."""
+    try:
+        return load_state()["settings"].get(key) or None
+    except (OSError, ValueError):
+        return None
+
+
 def find_mods_dir() -> Path | None:
-    env = os.environ.get("PARAMOD_MODS_DIR")
+    env = os.environ.get("PARAMOD_MODS_DIR") or _setting("mods_dir")
     if env:
         return Path(env).expanduser()
     for lib in steam_libraries():
@@ -79,6 +140,23 @@ def find_mods_dir() -> Path | None:
     return None
 
 
+def find_game_dir() -> Path | None:
+    """Spielordner (steamapps/common/<installdir>), nötig für BepInEx."""
+    env = os.environ.get("PARAMOD_GAME_DIR") or _setting("game_dir")
+    if env:
+        return Path(env).expanduser()
+    for lib in steam_libraries():
+        acf = lib / "steamapps" / f"appmanifest_{APP_ID}.acf"
+        if acf.is_file():
+            m = re.search(r'"installdir"\s+"([^"]+)"', acf.read_text(errors="ignore"))
+            if m and (lib / "steamapps/common" / m.group(1)).is_dir():
+                return lib / "steamapps/common" / m.group(1)
+        guess = lib / "steamapps/common/Paralives"
+        if guess.is_dir():
+            return guess
+    return None
+
+
 def workshop_mods() -> list[Path]:
     out = []
     for lib in steam_libraries():
@@ -88,21 +166,33 @@ def workshop_mods() -> list[Path]:
     return out
 
 
-def mods_dir_or_die(args) -> Path:
-    d = Path(args.mods_dir).expanduser() if args.mods_dir else find_mods_dir()
+def ensure_mods_dir(mods_dir: str | Path | None = None) -> Path:
+    d = Path(mods_dir).expanduser() if mods_dir else find_mods_dir()
     if d is None:
-        sys.exit("Paralives-Prefix nicht gefunden. Spiel einmal starten oder --mods-dir / "
-                 "PARAMOD_MODS_DIR setzen. Wahnsinn, ich weiß.")
+        raise ParamodError("Paralives-Prefix nicht gefunden. Spiel einmal starten oder den "
+                           "Mods-Ordner manuell setzen (--mods-dir / PARAMOD_MODS_DIR).")
     d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def ensure_game_dir(game_dir: str | Path | None = None) -> Path:
+    d = Path(game_dir).expanduser() if game_dir else find_game_dir()
+    if d is None or not d.is_dir():
+        raise ParamodError("Paralives-Spielordner nicht gefunden. Ist das Spiel installiert? "
+                           "Sonst manuell setzen (--game-dir / PARAMOD_GAME_DIR).")
     return d
 
 
 # --------------------------------------------------------------------------- State
 
 def load_state() -> dict:
+    state = {}
     if STATE_FILE.is_file():
-        return json.loads(STATE_FILE.read_text())
-    return {"mods": {}}
+        state = json.loads(STATE_FILE.read_text())
+    state.setdefault("mods", {})
+    state.setdefault("loaders", {})
+    state.setdefault("settings", {})
+    return state
 
 
 def save_state(state: dict) -> None:
@@ -112,30 +202,91 @@ def save_state(state: dict) -> None:
     tmp.replace(STATE_FILE)
 
 
-# --------------------------------------------------------------------------- Install
+# --------------------------------------------------------------------------- Archiv-Helfer
 
 def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
     dest = dest.resolve()
     for member in zf.infolist():
         target = (dest / member.filename).resolve()
         if dest != target and dest not in target.parents:
-            raise ValueError(f"Böses Zip, Pfad außerhalb: {member.filename}")
+            raise ParamodError(f"Böses Zip, Pfad außerhalb: {member.filename}")
     zf.extractall(dest)
 
 
 def _unwrap(folder: Path) -> Path:
     """Wenn das Archiv nur einen einzigen Ordner enthält, diesen nehmen (kein Doppel-Nesting)."""
     entries = [e for e in folder.iterdir() if e.name not in ("__MACOSX", ".DS_Store")]
-    if len(entries) == 1 and entries[0].is_dir():
+    if len(entries) == 1 and entries[0].is_dir() and entries[0].name.lower() != "bepinex":
         return entries[0]
     return folder
 
 
-def cmd_install(args) -> None:
-    mods = mods_dir_or_die(args)
-    src = Path(args.source).expanduser()
+def classify(payload: Path) -> str:
+    """Was ist das? 'framework' (bringt eigenen BepInEx-Ordner mit, wird in den Spielordner gemerged),
+    'plugin' (enthält DLLs → BepInEx/plugins) oder 'mod' (normale Paralives-Mod)."""
+    if payload.is_dir():
+        names = {e.name.lower() for e in payload.iterdir()}
+        if "bepinex" in names or "winhttp.dll" in names:
+            return "framework"
+        if any(p.suffix.lower() == ".dll" for p in payload.rglob("*")):
+            return "plugin"
+        return "mod"
+    return "plugin" if payload.suffix.lower() == ".dll" else "mod"
+
+
+def _merge_into(src: Path, dest: Path) -> list[str]:
+    """src-Inhalt in dest kopieren (überschreiben), relative Pfade aller Dateien zurückgeben."""
+    written = []
+    for f in sorted(src.rglob("*")):
+        if f.is_dir() or "__MACOSX" in f.parts:
+            continue
+        rel = f.relative_to(src)
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, target)
+        written.append(rel.as_posix())
+    return written
+
+
+def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None) -> Path:
+    """Datei laden. progress(gelesen, gesamt) wird optional aufgerufen."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    target = dest_dir / url.rstrip("/").rsplit("/", 1)[-1]
+    with urllib.request.urlopen(req, timeout=60) as r, open(target.with_suffix(".part"), "wb") as fh:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
+        while chunk := r.read(64 * 1024):
+            fh.write(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, total)
+    target.with_suffix(".part").replace(target)
+    return target
+
+
+# --------------------------------------------------------------------------- Mods
+
+def _plugins_dir(game_dir: Path) -> Path:
+    return game_dir / "BepInEx" / "plugins"
+
+
+def _remove_path(p: Path) -> None:
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p)
+    elif p.exists() or p.is_symlink():
+        p.unlink()
+
+
+def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path | None = None,
+                name: str | None = None, version: str | None = None, update_url: str | None = None,
+                force: bool = False, keep_name: bool = False, kind: str | None = None,
+                auto_deps: bool = True, progress=None) -> str:
+    """Mod/Plugin installieren. Gibt den Namen zurück, unter dem es verwaltet wird.
+    auto_deps: fehlt BepInEx für einen Script-Mod, wird es automatisch mitinstalliert."""
+    src = Path(source).expanduser()
     if not src.exists():
-        sys.exit(f"{src} existiert nicht. Tippfehler sind auch eine Art von Mod.")
+        raise ParamodError(f"{src} existiert nicht. Tippfehler sind auch eine Art von Mod.")
     state = load_state()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -144,157 +295,406 @@ def cmd_install(args) -> None:
             with zipfile.ZipFile(src) as zf:
                 _safe_extract(zf, tmp / "x")
             payload = _unwrap(tmp / "x")
-            name = args.name or (payload.name if payload != tmp / "x" else src.stem)
+            name = name or (payload.name if payload != tmp / "x" else src.stem)
         else:
             payload = src
-            name = args.name or (src.stem if src.is_file() and src.suffix != ".paralives" else src.name)
+            name = name or (src.stem if src.is_file() and src.suffix not in (".paralives", ".dll")
+                            else src.name)
+        kind = kind or classify(payload)
 
-        if name in state["mods"] or (mods / name).exists():
-            if not args.force:
-                sys.exit(f"'{name}' gibt's schon. --force zum Überschreiben.")
-            _remove(name, mods, state)
+        if kind in ("framework", "plugin") and auto_deps:
+            gd = ensure_game_dir(game_dir)
+            if not bepinex_installed(gd):
+                install_loader("bepinex", gd, progress)  # Script-Mods ohne BepInEx tun nichts
+                state = load_state()  # install_loader hat den State geändert
 
-        if payload.is_dir() and not name.endswith(".mod") and not args.keep_name:
-            name += ".mod"  # Paralives erwartet <Name>.mod-Ordner
-            if name in state["mods"] or (mods / name).exists():
-                if not args.force:
-                    sys.exit(f"'{name}' gibt's schon. --force zum Überschreiben.")
-                _remove(name, mods, state)
-        dest = mods / name
+        if kind == "framework":
+            gd = ensure_game_dir(game_dir)
+            files = _merge_into(payload, gd)
+            state["mods"][name] = {"kind": "framework", "enabled": True, "files": files,
+                                   "source": str(src.resolve()), "version": version,
+                                   "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                   "update_url": update_url}
+            save_state(state)
+            return name
+
+        if kind == "plugin":
+            base = _plugins_dir(ensure_game_dir(game_dir))
+            if not base.parent.is_dir():
+                raise ParamodError("Das ist ein Script-Mod (BepInEx-Plugin), aber BepInEx ist nicht "
+                                   "installiert. Erst BepInEx installieren (oder auto_deps an).")
+            base.mkdir(exist_ok=True)
+        else:
+            base = ensure_mods_dir(mods_dir)
+            if payload.is_dir() and not name.endswith(".mod") and not keep_name:
+                name += ".mod"  # Paralives erwartet <Name>.mod-Ordner
+
+        disabled = DISABLED_PLUGINS_DIR if kind == "plugin" else DISABLED_DIR
+        if name in state["mods"] or (base / name).exists() or (disabled / name).exists():
+            if not force:
+                raise ParamodError(f"'{name}' gibt's schon. Überschreiben erzwingen (--force).")
+            _remove(name, state, mods_dir=base if kind == "mod" else None, game_dir=game_dir)
+            _remove_path(base / name)
+            _remove_path(disabled / name)
+
+        dest = base / name
         if payload.is_dir():
             shutil.copytree(payload, dest)
         else:
             shutil.copy2(payload, dest)
 
     state["mods"][name] = {
+        "kind": kind,
         "enabled": True,
         "source": str(src.resolve()),
         "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "version": args.version,
-        "update_url": args.update_url,  # Platzhalter für automatische Updates
+        "version": version,
+        "update_url": update_url,  # Platzhalter für automatische Updates (Nexus/CurseForge)
     }
     save_state(state)
-    print(f"Installiert: {name} -> {dest}")
+    return name
 
 
-# --------------------------------------------------------------------------- Enable/Disable/Remove
+def _locations(name: str, meta: dict | None, mods_dir: Path | None, game_dir: Path | None):
+    """(aktiv-Pfad, geparkt-Pfad) für eine Mod."""
+    if meta and meta.get("kind") == "plugin":
+        gd = game_dir or find_game_dir()
+        active = _plugins_dir(gd) / name if gd else None
+        return active, DISABLED_PLUGINS_DIR / name
+    md = mods_dir or find_mods_dir()
+    return (md / name if md else None), DISABLED_DIR / name
 
-def _move(src: Path, dst: Path) -> None:
+
+def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
+                game_dir: Path | None = None) -> None:
+    state = load_state()
+    meta = state["mods"].get(name)
+    if meta and meta.get("kind") == "framework":
+        raise ParamodError(f"'{name}' ist ein Framework im Spielordner. Das kann man nur entfernen.")
+    active, parked = _locations(name, meta, mods_dir, game_dir)
+    if active is None:
+        raise ParamodError("Ziel-Ordner nicht gefunden.")
+    src, dst = (parked, active) if enabled else (active, parked)
+    if not src.exists():
+        raise ParamodError(f"'{name}' ist schon {'an' if enabled else 'aus'} (oder existiert nicht).")
+    if dst.exists():
+        raise ParamodError(f"'{dst}' existiert schon. Ich überschreibe nichts ungefragt.")
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
-
-
-def cmd_disable(args) -> None:
-    mods = mods_dir_or_die(args)
-    state = load_state()
-    for name in args.names:
-        p = mods / name
-        if not p.exists():
-            print(f"'{name}' ist nicht aktiv (oder existiert nicht).")
-            continue
-        _move(p, DISABLED_DIR / name)
-        state["mods"].setdefault(name, {"source": None})["enabled"] = False
-        print(f"Deaktiviert: {name}")
+    state["mods"].setdefault(name, {"kind": "mod", "source": None})["enabled"] = enabled
     save_state(state)
 
 
-def cmd_enable(args) -> None:
-    mods = mods_dir_or_die(args)
-    state = load_state()
-    for name in args.names:
-        p = DISABLED_DIR / name
-        if not p.exists():
-            print(f"'{name}' ist nicht deaktiviert (oder existiert nicht).")
-            continue
-        if (mods / name).exists():
-            print(f"'{name}' liegt schon im Mods-Ordner. Übersprungen.")
-            continue
-        _move(p, mods / name)
-        state["mods"].setdefault(name, {"source": None})["enabled"] = True
-        print(f"Aktiviert: {name}")
-    save_state(state)
-
-
-def _remove(name: str, mods: Path, state: dict) -> None:
-    for p in (mods / name, DISABLED_DIR / name):
-        if p.is_dir():
-            shutil.rmtree(p)
-        elif p.exists():
-            p.unlink()
+def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path | None = None) -> None:
+    meta = state["mods"].get(name)
+    if meta and meta.get("kind") == "framework":
+        gd = game_dir or find_game_dir()
+        if gd:
+            _remove_files(gd, meta.get("files", []))
+    else:
+        for p in _locations(name, meta, mods_dir, game_dir):
+            if p is not None:
+                _remove_path(p)
     state["mods"].pop(name, None)
 
 
-def cmd_remove(args) -> None:
-    mods = mods_dir_or_die(args)
+def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = None) -> None:
     state = load_state()
-    for name in args.names:
-        _remove(name, mods, state)
-        print(f"Entfernt: {name}")
+    _remove(name, state, mods_dir, game_dir)
     save_state(state)
 
 
-# --------------------------------------------------------------------------- List/Info
-
-def cmd_list(args) -> None:
-    mods = mods_dir_or_die(args)
+def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> list[dict]:
+    """Alle Mods als Liste von Dicts: name, kind, enabled, managed, version, source, update_url."""
     state = load_state()
-    # Der Ordner kann auch Nicht-Mod-Kram enthalten (Saves?), also nur *.mod/.paralives oder Bekanntes.
+    md = Path(mods_dir) if mods_dir else find_mods_dir()
+    gd = Path(game_dir) if game_dir else find_game_dir()
+    out: dict[str, dict] = {}
+
+    def add(name, kind, enabled, managed_by_steam=False):
+        meta = state["mods"].get(name) or {}
+        out[name] = {"name": name, "kind": kind, "enabled": enabled,
+                     "managed": bool(meta), "workshop": managed_by_steam,
+                     "version": meta.get("version"), "update_url": meta.get("update_url"),
+                     "source": meta.get("source")}
+
     def is_mod(n): return n.endswith((".mod", ".paralives")) or n in state["mods"]
-    active = {p.name for p in mods.iterdir() if is_mod(p.name)} if mods.exists() else set()
-    disabled = {p.name for p in DISABLED_DIR.iterdir()} if DISABLED_DIR.exists() else set()
-    names = sorted(active | disabled)
-    if not names:
-        print("Keine lokalen Mods. Ein Spiel, so rein wie dein Browserverlauf. Vermutlich.")
-    for n in names:
-        status = "AN " if n in active else "AUS"
-        meta = state["mods"].get(n)
-        tag = "" if meta else "  (extern, z. B. Workshop/manuell)"
-        ver = f"  v{meta['version']}" if meta and meta.get("version") else ""
-        print(f"[{status}] {n}{ver}{tag}")
-    ws = workshop_mods()
-    if ws:
-        print("Workshop (nur Anzeige, Steam verwaltet die selbst):")
-        for p in ws:
-            print(f"  [WS ] {p.parent.name}/{p.name}")
+    if md and md.is_dir():
+        for p in md.iterdir():
+            if is_mod(p.name):
+                add(p.name, "mod", True)
+    if DISABLED_DIR.is_dir():
+        for p in DISABLED_DIR.iterdir():
+            add(p.name, "mod", False)
+    loader_dirs = {l.get("plugin_dir") for l in LOADERS.values()}
+    if gd and _plugins_dir(gd).is_dir():
+        for p in _plugins_dir(gd).iterdir():
+            if p.name not in loader_dirs:
+                add(p.name, "plugin", True)
+    if DISABLED_PLUGINS_DIR.is_dir():
+        for p in DISABLED_PLUGINS_DIR.iterdir():
+            add(p.name, "plugin", False)
+    for name, meta in state["mods"].items():
+        if meta.get("kind") == "framework":
+            add(name, "framework", True)
+    for p in workshop_mods():
+        add(f"{p.parent.name}/{p.name}", "workshop", True, managed_by_steam=True)
+    return sorted(out.values(), key=lambda m: (m["kind"] == "workshop", m["name"].lower()))
 
 
-def cmd_where(args) -> None:
-    print("Steam-Bibliotheken:")
-    for lib in steam_libraries():
-        print(f"  {lib}")
-    print(f"Mods-Ordner:  {args.mods_dir or find_mods_dir() or '(nicht gefunden)'}")
-    print(f"Deaktiviert:  {DISABLED_DIR}")
-    print(f"State-Datei:  {STATE_FILE}")
+# --------------------------------------------------------------------------- Loader (BepInEx & Co.)
+
+def loader_installed(key: str, game_dir: Path | None) -> bool:
+    return bool(game_dir) and all((game_dir / m).exists() for m in LOADERS[key]["markers"])
+
+
+def bepinex_installed(game_dir: Path | None) -> bool:
+    return loader_installed("bepinex", game_dir)
+
+
+def loader_latest(key: str) -> tuple[str, str]:
+    """(Version, Download-URL) des neuesten stabilen Releases auf GitHub.
+    Bei BepInEx die Windows-x64-Variante, weil Paralives unter Proton läuft."""
+    info = LOADERS[key]
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{info['repo']}/releases?per_page=40",
+                                     headers={"User-Agent": USER_AGENT,
+                                              "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            releases = json.load(r)
+        for rel in releases:
+            tag = rel.get("tag_name", "").lstrip("v")
+            if rel.get("prerelease") or rel.get("draft") or not tag.startswith(info["tag_prefix"]):
+                continue
+            for a in rel.get("assets", []):
+                if info["asset"](a["name"]):
+                    return tag, a["browser_download_url"]
+    except Exception:  # noqa: BLE001 – Netz weg/Rate-Limit: dann eben Fallback
+        pass
+    return info["fallback"]
+
+
+def install_loader_zip(key: str, archive: Path, game_dir: Path | None = None,
+                       version: str | None = None) -> list[str]:
+    """Loader-Zip in den Spielordner mergen und die geschriebenen Dateien merken."""
+    gd = ensure_game_dir(game_dir)
+    if not zipfile.is_zipfile(archive):
+        raise ParamodError(f"{archive} ist kein Zip.")
+    with tempfile.TemporaryDirectory() as tmp:
+        with zipfile.ZipFile(archive) as zf:
+            _safe_extract(zf, Path(tmp))
+        files = _merge_into(_unwrap(Path(tmp)), gd)
+    state = load_state()
+    old = set(state["loaders"].get(key, {}).get("files", []))
+    state["loaders"][key] = {"version": version, "files": sorted(old | set(files)),
+                             "source": str(archive),
+                             "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    save_state(state)
+    return files
+
+
+def install_loader(key: str, game_dir: Path | None = None, progress=None) -> str:
+    """Loader von GitHub laden und installieren, fehlende Voraussetzungen gleich mit."""
+    gd = ensure_game_dir(game_dir)
+    req = LOADERS[key]["requires"]
+    if req and not loader_installed(req, gd):
+        install_loader(req, gd, progress)
+    version, url = loader_latest(key)
+    archive = download(url, progress=progress)
+    install_loader_zip(key, archive, gd, version)
+    return version
+
+
+def install_bepinex(game_dir: Path | None = None, progress=None) -> str:
+    return install_loader("bepinex", game_dir, progress)
+
+
+def install_recommended(game_dir: Path | None = None, progress=None) -> list[str]:
+    """Alles Empfohlene installieren, was noch fehlt. Gibt 'Titel Version' je Installation zurück."""
+    gd = ensure_game_dir(game_dir)
+    done = []
+    for key, info in LOADERS.items():
+        if info["recommended"] and not loader_installed(key, gd):
+            done.append(f"{info['title']} {install_loader(key, gd, progress)}")
+    return done
+
+
+def _remove_files(game_dir: Path, files: list[str]) -> None:
+    for rel in files:
+        p = game_dir / rel
+        if p.is_file() or p.is_symlink():
+            p.unlink()
+    # leere Ordner aufräumen (tiefste zuerst), Spielordner selbst bleibt
+    dirs = {(game_dir / rel).parent for rel in files}
+    for d in sorted(dirs, key=lambda d: len(d.parts), reverse=True):
+        while d != game_dir and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+            d = d.parent
+
+
+def uninstall_loader(key: str, game_dir: Path | None = None) -> None:
+    """Nur die Dateien löschen, die der Loader selbst mitgebracht hat. Plugins/Configs bleiben."""
+    gd = ensure_game_dir(game_dir)
+    state = load_state()
+    meta = state["loaders"].pop(key, None)
+    if not meta:
+        raise ParamodError(f"{key} wurde nicht über paramod installiert. Ich lösche nichts auf Verdacht.")
+    _remove_files(gd, meta.get("files", []))
+    save_state(state)
+
+
+def loader_status(game_dir: Path | None = None) -> list[dict]:
+    gd = Path(game_dir) if game_dir else find_game_dir()
+    state = load_state()
+    out = []
+    for key, info in LOADERS.items():
+        meta = state["loaders"].get(key, {})
+        out.append({"key": key, "title": info["title"], "installed": loader_installed(key, gd),
+                    "managed": bool(meta), "version": meta.get("version"),
+                    "about": info["about"], "license": info["license"],
+                    "url": f"https://github.com/{info['repo']}"})
+    return out
+
+
+def launch_option_set() -> bool | None:
+    """Prüft (nur lesend), ob in Steams localconfig.vdf die winhttp-Startoption für Paralives steht.
+    None = konnte es nicht herausfinden."""
+    found_any = False
+    for root in steam_roots():
+        for cfg in (root / "userdata").glob("*/config/localconfig.vdf"):
+            text = cfg.read_text(errors="ignore")
+            m = re.search(r'"%s"\s*\{' % APP_ID, text)
+            if not m:
+                continue
+            found_any = True
+            depth, i = 1, m.end()
+            while i < len(text) and depth:
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+                i += 1
+            block = text[m.end():i]
+            lo = re.search(r'"LaunchOptions"\s+"((?:[^"\\]|\\.)*)"', block)
+            if lo and "winhttp=n,b" in lo.group(1).replace('\\"', '"'):
+                return True
+    return False if found_any else None
 
 
 # --------------------------------------------------------------------------- CLI
 
+def _cli_progress(done: int, total: int) -> None:
+    if total:
+        print(f"\r  {done * 100 // total:3d} %", end="", flush=True)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="paramod", description="Paralives Mod Manager (Linux/Proton)")
     ap.add_argument("--mods-dir", help="Mods-Ordner manuell setzen (überschreibt Auto-Erkennung)")
+    ap.add_argument("--game-dir", help="Spielordner manuell setzen (für BepInEx/Script-Mods)")
+    ap.add_argument("--version", action="version", version=f"paramod {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("install", help="Mod aus .zip, Ordner oder .paralives-Datei installieren")
+    p = sub.add_parser("install", help="Mod aus .zip, Ordner, .paralives oder .dll installieren")
     p.add_argument("source")
-    p.add_argument("--name", help="Ordnername im Mods-Ordner")
-    p.add_argument("--version")
+    p.add_argument("--name", help="Ordnername im Ziel")
+    p.add_argument("--mod-version", dest="mod_version")
     p.add_argument("--update-url", help="Für spätere Auto-Updates (noch ohne Funktion)")
     p.add_argument("--force", action="store_true")
     p.add_argument("--keep-name", action="store_true", help="Kein .mod an Ordnernamen anhängen")
-    p.set_defaults(func=cmd_install)
+    p.add_argument("--kind", choices=["mod", "plugin", "framework"], help="Erkennung überstimmen")
+    p.add_argument("--no-deps", action="store_true", help="BepInEx nicht automatisch mitinstallieren")
 
-    for cmd, fn, h in (("enable", cmd_enable, "Mod(s) aktivieren"),
-                       ("disable", cmd_disable, "Mod(s) deaktivieren"),
-                       ("remove", cmd_remove, "Mod(s) löschen")):
-        p = sub.add_parser(cmd, help=h)
-        p.add_argument("names", nargs="+")
-        p.set_defaults(func=fn)
+    for cmd, h in (("enable", "Mod(s) aktivieren"), ("disable", "Mod(s) deaktivieren"),
+                   ("remove", "Mod(s) löschen")):
+        sub.add_parser(cmd, help=h).add_argument("names", nargs="+")
 
-    sub.add_parser("list", help="Mods anzeigen").set_defaults(func=cmd_list)
-    sub.add_parser("where", help="Erkannte Pfade anzeigen").set_defaults(func=cmd_where)
+    sub.add_parser("list", help="Mods anzeigen")
+    sub.add_parser("where", help="Erkannte Pfade anzeigen")
+    sub.add_parser("gui", help="Grafische Oberfläche starten")
+
+    lp = sub.add_parser("loader", help="BepInEx & Abhängigkeiten verwalten")
+    lsub = lp.add_subparsers(dest="lcmd", required=True)
+    lsub.add_parser("status")
+    li = lsub.add_parser("install", help="Von GitHub laden ('all' = alles Empfohlene)")
+    li.add_argument("key", choices=list(LOADERS) + ["all"])
+    li.add_argument("--zip", help="Loader aus lokaler Zip-Datei installieren")
+    lsub.add_parser("uninstall").add_argument("key", choices=list(LOADERS))
 
     args = ap.parse_args(argv)
-    args.func(args)
+    md = Path(args.mods_dir).expanduser() if args.mods_dir else None
+    gd = Path(args.game_dir).expanduser() if args.game_dir else None
+    try:
+        _run(args, md, gd)
+    except ParamodError as e:
+        sys.exit(f"Fehler: {e}")
+
+
+def _run(args, md, gd) -> None:
+    if args.cmd == "install":
+        name = install_mod(args.source, md, gd, args.name, args.mod_version, args.update_url,
+                           args.force, args.keep_name, args.kind, auto_deps=not args.no_deps)
+        print(f"Installiert: {name}")
+    elif args.cmd in ("enable", "disable"):
+        for n in args.names:
+            try:
+                set_enabled(n, args.cmd == "enable", md, gd)
+                print(f"{'Aktiviert' if args.cmd == 'enable' else 'Deaktiviert'}: {n}")
+            except ParamodError as e:
+                print(e)
+    elif args.cmd == "remove":
+        for n in args.names:
+            remove_mod(n, md, gd)
+            print(f"Entfernt: {n}")
+    elif args.cmd == "list":
+        mods = list_mods(md, gd)
+        if not mods:
+            print("Keine Mods. Ein Spiel, so rein wie dein Browserverlauf. Vermutlich.")
+        for m in mods:
+            status = "AN " if m["enabled"] else "AUS"
+            if m["workshop"]:
+                status = "WS "
+            ver = f"  v{m['version']}" if m["version"] else ""
+            tag = "" if m["managed"] or m["workshop"] else "  (extern/manuell)"
+            print(f"[{status}] {m['name']}  <{m['kind']}>{ver}{tag}")
+    elif args.cmd == "where":
+        print("Steam-Bibliotheken:")
+        for lib in steam_libraries():
+            print(f"  {lib}")
+        print(f"Mods-Ordner:  {md or find_mods_dir() or '(nicht gefunden)'}")
+        print(f"Spielordner:  {gd or find_game_dir() or '(nicht gefunden)'}")
+        print(f"Deaktiviert:  {DISABLED_DIR}")
+        print(f"State-Datei:  {STATE_FILE}")
+    elif args.cmd == "gui":
+        try:
+            import paramod_gui
+        except ImportError as e:
+            raise ParamodError(f"GUI geht nicht ({e}). Tkinter fehlt vermutlich: "
+                               "python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).")
+        paramod_gui.main()
+    elif args.cmd == "loader":
+        if args.lcmd == "status":
+            for l in loader_status(gd):
+                v = f" v{l['version']}" if l["version"] else ""
+                print(f"{l['title']}: {'installiert' + v if l['installed'] else 'nicht installiert'}")
+            lo = launch_option_set()
+            print("Steam-Startoption: " + {True: "gesetzt", False: "FEHLT",
+                                           None: "unbekannt"}[lo])
+            if lo is not True:
+                print(f"  In Steam → Paralives → Eigenschaften → Startoptionen:\n  {PROTON_LAUNCH_OPTION}")
+        elif args.lcmd == "install":
+            if args.key == "all":
+                done = install_recommended(gd, progress=_cli_progress)
+                print("\nInstalliert: " + (", ".join(done) if done else "nichts, war schon alles da."))
+            elif args.zip:
+                install_loader_zip(args.key, Path(args.zip).expanduser(), gd)
+                print(f"{LOADERS[args.key]['title']} aus {args.zip} installiert.")
+            else:
+                print(f"Lade {LOADERS[args.key]['title']} von GitHub …")
+                v = install_loader(args.key, gd, progress=_cli_progress)
+                print(f"\n{LOADERS[args.key]['title']} {v} installiert.")
+            if launch_option_set() is not True:
+                print(f"Jetzt noch die Steam-Startoption setzen:\n  {PROTON_LAUNCH_OPTION}")
+        elif args.lcmd == "uninstall":
+            uninstall_loader(args.key, gd)
+            print(f"{LOADERS[args.key]['title']} entfernt (Plugins und Configs bleiben liegen).")
 
 
 if __name__ == "__main__":

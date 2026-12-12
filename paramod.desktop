@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=paramod
+GenericName=Paralives Mod Manager
+Comment=Mods, BepInEx und Loader für Paralives (Proton) verwalten
+Exec=@EXEC@
+Icon=applications-games
+Terminal=false
+Categories=Game;Utility;
+Keywords=Paralives;Mods;BepInEx;
