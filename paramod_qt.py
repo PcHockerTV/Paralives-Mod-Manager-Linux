@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
@@ -39,6 +40,8 @@ import paramod_browse as br  # noqa: E402
 import paramod_curseforge as cf  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
+from paramod_i18n import t  # noqa: E402
+import paramod_i18n as i18n  # noqa: E402
 
 KIND_LABEL = {"mod": "Mod", "plugin": "Script (BepInEx)", "framework": "Framework",
               "workshop": "Workshop"}
@@ -496,18 +499,18 @@ class ModDelegate(QStyledItemDelegate):
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(TEXT if m["enabled"] else MUTED)
-        title = (m["title"] or "Workshop-Item") if m["workshop"] else m["name"]
+        title = (m["title"] or t("Workshop-Item")) if m["workshop"] else m["name"]
         p.drawText(QRectF(x, r.top() + 12, right - x - 150, 24), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(title, Qt.ElideRight, int(right - x - 150)))
         p.setFont(option.font)
         p.setPen(MUTED)
-        bits = [KIND_LABEL.get(m["kind"], m["kind"])]
+        bits = [t(KIND_LABEL.get(m["kind"], m["kind"]))]
         if m["version"]:
             bits.append(f"v{m['version']}")
         if m["workshop"]:
             bits.append(f"ID {m['workshop_id']}")
         if not m["enabled"]:
-            bits.append("aus")
+            bits.append(t("aus"))
         p.drawText(QRectF(x, r.top() + 38, right - x, 20), Qt.AlignLeft | Qt.AlignVCenter, "  ·  ".join(bits))
 
         text, color = self.app.source_badge(m)
@@ -535,11 +538,12 @@ CARD_IMG = QSize(196, 110)
 
 def short_num(n) -> str:
     n = int(n or 0)
+    en = i18n.lang() == "en"
     if n >= 1_000_000:
-        return f"{n / 1_000_000:.1f} Mio".replace(".", ",")
+        return f"{n / 1_000_000:.1f}M" if en else f"{n / 1_000_000:.1f} Mio".replace(".", ",")
     if n >= 10_000:
-        return f"{n // 1000} Tsd"
-    return f"{n:,}".replace(",", ".")
+        return f"{n // 1000}k" if en else f"{n // 1000} Tsd"
+    return f"{n:,}" if en else f"{n:,}".replace(",", ".")
 
 
 class BrowseDelegate(QStyledItemDelegate):
@@ -568,7 +572,7 @@ class BrowseDelegate(QStyledItemDelegate):
         ix, iy = int(r.left()) + 4, int(r.top()) + 4
         p.drawPixmap(ix, iy, self.app.net_thumb(it["thumb_url"], it["name"], CARD_IMG, 14))
         if it.get("installed"):
-            txt = "installiert"
+            txt = t("installiert")
             fm = p.fontMetrics()
             badge = QRectF(ix + 8, iy + 8, fm.horizontalAdvance(txt) + 18, 22)
             bp = QPainterPath()
@@ -591,10 +595,129 @@ class BrowseDelegate(QStyledItemDelegate):
         p.setFont(option.font)
         p.setPen(MUTED)
         p.drawText(QRectF(x, y + 22, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
-                   p.fontMetrics().elidedText(f"von {it['author'] or '?'}", Qt.ElideRight, int(w)))
+                   p.fontMetrics().elidedText(t("von {who}", who=it["author"] or "?"), Qt.ElideRight, int(w)))
         stats = f"⬇ {short_num(it['downloads'])}   ♥ {short_num(it['likes'])}"
         p.drawText(QRectF(x, y + 42, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(stats, Qt.ElideRight, int(w)))
+        p.restore()
+
+
+# =========================================================================== Downloads (Zeilen)
+
+DL_ROW = 68
+# Status → (Text, Farbe, Zeichen). Zeichen aus DejaVu Sans, die gibt's auf praktisch jedem Linux.
+DL_STATES = {
+    "queued": ("In Warteschlange", MUTED, "…"),
+    "download": ("Lädt", ACCENT, "↓"),
+    "install": ("Wird installiert", WARN, "⚙"),
+    "done": ("Fertig", OK, "✓"),
+    "error": ("Fehler", BAD, "✕"),
+    "cancelled": ("Abgebrochen", MUTED, "–"),
+}
+
+
+def human_size(n: int) -> str:
+    mb = n / 1_048_576
+    s = f"{mb:.1f} MB" if mb >= 1 else f"{n / 1024:.0f} KB"
+    return s if i18n.lang() == "en" else s.replace(".", ",")
+
+
+class DownloadDelegate(QStyledItemDelegate):
+    def __init__(self, app: "MainWindow") -> None:
+        super().__init__()
+        self.app = app
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        return QSize(200, DL_ROW)
+
+    def _detail(self, e: dict) -> tuple[str, QColor]:
+        st = e["state"]
+        if st == "queued":
+            return t("Platz {n} in der Warteschlange", n=self.app._queued_pos(e)), MUTED
+        if st == "download":
+            if e["t"]:
+                pct = int(e["d"] * 100 / e["t"])
+                return f"{human_size(e['d'])} / {human_size(e['t'])}  ·  {pct} %", MUTED
+            return t("Verbinde …"), MUTED
+        if st == "install":
+            return t("Entpacken und einsortieren …"), MUTED
+        when = time.strftime("%H:%M", time.localtime(e["finished"])) if e["finished"] else ""
+        msg = (e["msg"] or "").replace("\n", " ")
+        return (f"{when}  ·  {msg}" if when else msg), (BAD if st == "error" else MUTED)
+
+    def paint(self, p: QPainter, option, index) -> None:
+        e = self.app._dl_entry(index.data(Qt.UserRole))
+        if not e:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(option.rect).adjusted(4, 3, -4, -3)
+        sel = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        path = QPainterPath()
+        path.addRoundedRect(r, 14, 14)
+        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 24 if hover else 12))
+        if sel:
+            p.setPen(QPen(QColor(150, 178, 255, 190), 1))
+            p.drawPath(path)
+        text, color, glyph = DL_STATES[e["state"]]
+
+        # Runder Status-Knopf links
+        c = QRectF(r.left() + 12, r.center().y() - 17, 34, 34)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(color.red(), color.green(), color.blue(), 60))
+        p.drawEllipse(c)
+        p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 200), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(c)
+        gf = QFont(option.font)
+        gf.setPointSizeF(gf.pointSizeF() * 1.25)
+        gf.setWeight(QFont.Bold)
+        p.setFont(gf)
+        p.setPen(color)
+        p.drawText(c, Qt.AlignCenter, glyph)
+
+        # Status-Chip rechts
+        chip_txt = t(text)
+        p.setFont(option.font)
+        fm = p.fontMetrics()
+        cw = fm.horizontalAdvance(chip_txt) + 22
+        chip = QRectF(r.right() - cw - 12, r.top() + 12, cw, 22)
+        cp = QPainterPath()
+        cp.addRoundedRect(chip, 11, 11)
+        p.fillPath(cp, QColor(color.red(), color.green(), color.blue(), 45))
+        p.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 170), 1))
+        p.drawPath(cp)
+        p.setPen(color)
+        p.drawText(chip, Qt.AlignCenter, chip_txt)
+
+        # Titel + Quelle, darunter Details
+        x = c.right() + 14
+        w = chip.left() - x - 12
+        tf = QFont(option.font)
+        tf.setWeight(QFont.DemiBold)
+        p.setFont(tf)
+        p.setPen(TEXT)
+        title = f"{e['title']}  ·  {e['source']}"
+        p.drawText(QRectF(x, r.top() + 10, w, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(title, Qt.ElideRight, int(w)))
+        p.setFont(option.font)
+        detail, dcol = self._detail(e)
+        p.setPen(dcol)
+        full_w = r.right() - 14 - x
+        p.drawText(QRectF(x, r.top() + 32, full_w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(detail, Qt.ElideRight, int(full_w)))
+
+        # Fortschrittsbalken unten, solange geladen wird
+        if e["state"] == "download" and e["t"]:
+            bar = QRectF(x, r.bottom() - 9, full_w, 4)
+            bp = QPainterPath()
+            bp.addRoundedRect(bar, 2, 2)
+            p.fillPath(bp, QColor(255, 255, 255, 30))
+            done = QRectF(bar.left(), bar.top(), bar.width() * min(1.0, e["d"] / e["t"]), bar.height())
+            dp = QPainterPath()
+            dp.addRoundedRect(done, 2, 2)
+            p.fillPath(dp, QColor(150, 178, 255, 230))
         p.restore()
 
 
@@ -636,11 +759,15 @@ class MainWindow(QMainWindow):
         self._b_token = 0
         self._b_source = "nexus"
         self._b_loading = False
+        # Downloads: Warteschlange + Verlauf dieser Sitzung (siehe „Downloads“-Tab)
+        self.downloads: list[dict] = []
+        self._dl_seq = 0
+        self._active_dl: dict | None = None
+        self._dl_alert = False
         self._build()
         self._state_mtime = self._mtime()
         self._watch = QTimer(self, interval=2000, timeout=self._watch_state)
         self._watch.start()
-        self._nxm_queue: list[str] = []
         self._ipc: QLocalServer | None = None
         self._start_ipc()
         self.refresh()
@@ -661,9 +788,9 @@ class MainWindow(QMainWindow):
         tabs, tl = glass_box(QHBoxLayout, margins=(4, 4, 4, 4), radius=22, tint=14, shadow=False)
         tl.setSpacing(2)
         self.tab_btns: dict[str, QPushButton] = {}
-        for key, text in (("mods", "Mods"), ("browse", "Stöbern"), ("loader", "Loader"),
-                          ("settings", "Einstellungen")):
-            b = prop(QPushButton(text), tab=True)
+        for key, text in (("mods", "Mods"), ("browse", "Stöbern"), ("downloads", "Downloads"),
+                          ("loader", "Loader"), ("settings", "Einstellungen")):
+            b = prop(QPushButton(t(text)), tab=True)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _=False, k=key: self.show_page(k))
@@ -671,19 +798,19 @@ class MainWindow(QMainWindow):
             self.tab_btns[key] = b
         head.addWidget(tabs)
         head.addStretch(1)
-        self.btn_install = button("＋  Mod installieren", self.install_mod, accent=True)
+        self.btn_install = button(t("＋  Mod installieren"), self.install_mod, accent=True)
         head.addWidget(self.btn_install)
         root.addLayout(head)
 
         self.stack = QStackedWidget()
         self.pages = {"mods": self._build_mods(), "browse": self._build_browse(),
-                      "loader": self._build_loader(), "settings": self._build_settings()}
+                      "downloads": self._build_downloads(), "loader": self._build_loader(), "settings": self._build_settings()}
         for w in self.pages.values():
             self.stack.addWidget(w)
         root.addWidget(self.stack, 1)
 
         foot = QHBoxLayout()
-        self.status = label("Bereit. Leider.", muted=True)
+        self.status = label(t("Bereit. Leider."), muted=True)
         foot.addWidget(self.status, 1)
         self.progress = QProgressBar()
         self.progress.setFixedWidth(200)
@@ -697,6 +824,9 @@ class MainWindow(QMainWindow):
         for k, b in self.tab_btns.items():
             b.setChecked(k == key)
         self.stack.setCurrentWidget(self.pages[key])
+        if key == "downloads" and self._dl_alert:
+            self._dl_alert = False
+            self._update_dl_tab()
         if key == "browse" and not self._b_items and not self._b_loading:
             self.browse_search()  # beim ersten Öffnen gleich die beliebtesten zeigen
 
@@ -722,21 +852,21 @@ class MainWindow(QMainWindow):
         self.list.itemSelectionChanged.connect(self._selection_changed)
         self.list.itemDoubleClicked.connect(lambda _: self.toggle_selected())
         ll.addWidget(self.list, 1)
-        self.empty_hint = label("Noch keine Mods. Oben rechts auf „Mod installieren“.\n"
-                                "Zip, Ordner, .paralives oder .dll gehen.", muted=True)
+        self.empty_hint = label(t("Noch keine Mods. Oben rechts auf „Mod installieren“.\n"
+                                  "Zip, Ordner, .paralives oder .dll gehen."), muted=True)
         self.empty_hint.setAlignment(Qt.AlignCenter)
         ll.addWidget(self.empty_hint, 1)
 
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 4, 6, 0)
-        self.btn_toggle = button("An / Aus", self.toggle_selected)
-        self.btn_remove = button("Entfernen", self.remove_selected)
-        self.btn_web = button("Seite öffnen", self.open_selected_page)
-        for b in (self.btn_toggle, self.btn_remove, self.btn_web, button("Ordner", self.open_mods_dir)):
+        self.btn_toggle = button(t("An / Aus"), self.toggle_selected)
+        self.btn_remove = button(t("Entfernen"), self.remove_selected)
+        self.btn_web = button(t("Seite öffnen"), self.open_selected_page)
+        for b in (self.btn_toggle, self.btn_remove, self.btn_web, button(t("Ordner"), self.open_mods_dir)):
             bar.addWidget(b)
         bar.addStretch(1)
-        self.btn_get_update = button("Update holen", lambda: self.get_updates(), accent=True)
-        self.btn_updates = button("Updates prüfen", self.check_updates)
+        self.btn_get_update = button(t("Update holen"), lambda: self.get_updates(), accent=True)
+        self.btn_updates = button(t("Updates prüfen"), self.check_updates)
         bar.addWidget(self.btn_get_update)
         bar.addWidget(self.btn_updates)
         ll.addLayout(bar)
@@ -767,23 +897,23 @@ class MainWindow(QMainWindow):
             return "Workshop", QColor(170, 200, 255)
         if m["nexus"]:
             if m["nexus"].get("latest"):
-                return f"Update: {m['nexus']['latest'].get('version') or 'neu'}", WARN
-            return ("Nexus · aktuell" if m["nexus"].get("checked_at") else "Nexus"), OK
+                return "Update: " + (m["nexus"]["latest"].get("version") or t("neu")), WARN
+            return (t("Nexus · aktuell") if m["nexus"].get("checked_at") else "Nexus"), OK
         if m.get("curseforge"):
             if m["curseforge"].get("latest"):
-                return f"Update: {m['curseforge']['latest'].get('version') or 'neu'}", WARN
-            return ("CurseForge · aktuell" if m["curseforge"].get("checked_at") else "CurseForge"), \
+                return "Update: " + (m["curseforge"]["latest"].get("version") or t("neu")), WARN
+            return (t("CurseForge · aktuell") if m["curseforge"].get("checked_at") else "CurseForge"), \
                 QColor(241, 100, 54)
         if m["update_url"]:
             return "Link", QColor(200, 200, 220)
-        return "lokal", QColor(200, 200, 220)
+        return t("lokal"), QColor(200, 200, 220)
 
     def refresh(self) -> None:
         try:
             mods = pm.list_mods()
         except Exception as e:  # noqa: BLE001
             mods = []
-            self.say(f"Konnte Mods nicht lesen: {e}")
+            self.say(t("Konnte Mods nicht lesen: {e}", e=e))
         keep = {i.data(Qt.UserRole)["name"] for i in self.list.selectedItems()}
         self._mods = {m["name"]: m for m in mods}
         self.list.blockSignals(True)
@@ -829,42 +959,44 @@ class MainWindow(QMainWindow):
     def _show_detail(self, m: dict | None, count: int = 0) -> None:
         if not m:
             self.big.setPixmap(placeholder("paramod", self.big.size(), 16))
-            self.d_title.setText(f"{count} Mods markiert" if count else "Nichts ausgewählt")
-            self.d_meta.setText("Mod anklicken für Details und Vorschaubild." if not count else "")
+            self.d_title.setText(t("{n} Mods markiert", n=count) if count else t("Nichts ausgewählt"))
+            self.d_meta.setText(t("Mod anklicken für Details und Vorschaubild.") if not count else "")
             self.d_source.setText("")
             self.d_hint.setText("")
             return
         self.big.setPixmap(self.thumb(m, self.big.size(), 16))
-        self.d_title.setText((m["title"] or "Workshop-Item") if m["workshop"] else m["name"])
-        bits = [KIND_LABEL.get(m["kind"], m["kind"]), "an" if m["enabled"] else "aus"]
+        self.d_title.setText((m["title"] or t("Workshop-Item")) if m["workshop"] else m["name"])
+        bits = [t(KIND_LABEL.get(m["kind"], m["kind"])), t("an") if m["enabled"] else t("aus")]
         if m["version"]:
             bits.insert(1, f"Version {m['version']}")
         self.d_meta.setText(" · ".join(bits))
         if m["workshop"]:
-            src = f"Steam Workshop, ID {m['workshop_id']}. Steam hält sie aktuell."
+            src = t("Steam Workshop, ID {id}. Steam hält sie aktuell.", id=m["workshop_id"])
         elif m["nexus"]:
             nxm = m["nexus"]
             src = f"Nexus: {nxm.get('title') or 'Mod ' + str(nxm.get('mod_id'))}"
             if nxm.get("latest"):
-                src += f"\nUpdate verfügbar: {nxm['latest'].get('version') or nxm['latest'].get('name')}"
+                src += "\n" + t("Update verfügbar: {v}", v=nxm["latest"].get("version") or nxm["latest"].get("name"))
         elif m.get("curseforge"):
             c = m["curseforge"]
             src = f"CurseForge: {c.get('title') or 'Mod ' + str(c.get('mod_id'))}"
-            src += f"\nvon {c.get('authors') or '? (Updates prüfen holt den Autor nach)'}"
+            src += "\n" + t("von {who}", who=c.get("authors") or t("? (Updates prüfen holt den Autor nach)"))
             if c.get("url"):
                 src += f"\n{c['url']}"
             if c.get("latest"):
-                src += f"\nUpdate verfügbar: {c['latest'].get('version')}"
+                src += "\n" + t("Update verfügbar: {v}", v=c["latest"].get("version"))
         else:
-            src = m["update_url"] or "Lokal installiert, keine Quelle verknüpft."
+            src = m["update_url"] or t("Lokal installiert, keine Quelle verknüpft.")
         self.d_source.setText(src)
         state = self._images.get(m["name"], "?")
         if state == "?":
-            hint = "Suche Vorschaubild …"
+            hint = t("Suche Vorschaubild …")
         elif state is None:
-            hint = ("Kein Vorschaubild gefunden. Leg ein preview.png in den Mod-Ordner"
-                    + (" oder verknüpfe die Mod mit Nexus." if not (m["nexus"] or m["workshop"]) else ".")
-                    + ("" if nx.get_key() or not m["nexus"] else " (Für Nexus-Bilder braucht es den API-Key.)"))
+            hint = (t("Kein Vorschaubild gefunden. Leg ein preview.png in den Mod-Ordner oder verknüpfe "
+                      "die Mod mit Nexus.") if not (m["nexus"] or m["workshop"])
+                    else t("Kein Vorschaubild gefunden. Leg ein preview.png in den Mod-Ordner."))
+            if m["nexus"] and not nx.get_key():
+                hint += " " + t("(Für Nexus-Bilder braucht es den API-Key.)")
         else:
             hint = ""
         self.d_hint.setText(hint)
@@ -886,18 +1018,17 @@ class MainWindow(QMainWindow):
         toggable = own
         idle = not self._busy
         self.btn_toggle.setEnabled(bool(toggable or ws) and idle)
-        self.btn_remove.setText("Abo kündigen…" if ws and not own else "Entfernen")
+        self.btn_remove.setText(t("Abo kündigen…") if ws and not own else t("Entfernen"))
         self.btn_remove.setEnabled(bool(allsel) and idle)
         self.btn_web.setEnabled(len(allsel) == 1 and bool(allsel[0]["workshop"] or allsel[0]["nexus"]
                                                           or allsel[0]["update_url"]))
         has_upd = any((m["nexus"] or {}).get("latest") or (m.get("curseforge") or {}).get("latest")
                       for m in self._mods.values())
         self.btn_get_update.setVisible(has_upd)
-        self.btn_get_update.setEnabled(has_upd and idle)
+        self.btn_get_update.setEnabled(has_upd)  # Downloads landen in der Warteschlange
         self.btn_updates.setEnabled(idle)
-        self.btn_install.setEnabled(idle)
         if hasattr(self, "b_install"):
-            self.b_install.setEnabled(idle and self._browse_item() is not None)
+            self.b_install.setEnabled(self._browse_item() is not None)
 
     def ask(self, title: str, text: str, warn: bool = False) -> bool:
         icon = QMessageBox.Warning if warn else QMessageBox.Question
@@ -905,12 +1036,12 @@ class MainWindow(QMainWindow):
         return box.exec() == QMessageBox.Yes
 
     def install_mod(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Mod auswählen", str(Path.home() / "Downloads"),
-                                              "Mods (*.zip *.paralives *.dll);;Alle Dateien (*)")
+        path, _ = QFileDialog.getOpenFileName(self, t("Mod auswählen"), str(Path.home() / "Downloads"),
+                                              t("Mods (*.zip *.paralives *.dll);;Alle Dateien (*)"))
         if path:
-            self._run(f"Installiere {Path(path).name} …", lambda: self._install_and_identify(path),
-                      done=lambda name: f"Installiert: {name}",
-                      on_error=lambda e: self._maybe_force(path, e))
+            self.enqueue(Path(path).name, t("Datei"), lambda: self._install_and_identify(path),
+                         done=lambda name: t("Installiert: {name}", name=name),
+                         on_error=lambda e: self._maybe_force(path, e), local=True)
 
     def _install_and_identify(self, path: str, force: bool = False) -> str:
         name = pm.install_mod(path, force=force, progress=self._progress)
@@ -918,26 +1049,26 @@ class MainWindow(QMainWindow):
             try:  # Zip von Nexus? Dann gleich verknüpfen, damit Updates (und Bilder) gefunden werden.
                 hit = nx.identify(name)
                 if hit:
-                    return f"{name} (bei Nexus erkannt: {hit['mod'].get('name')})"
+                    return t("{name} (bei Nexus erkannt: {hit})", name=name, hit=hit["mod"].get("name"))
             except pm.ParamodError:
                 pass
         return name
 
     def _maybe_force(self, path: str, err: Exception) -> bool:
-        if "gibt's schon" in str(err) and self.ask("Schon da", f"{err}\n\nÜberschreiben?"):
-            self._run("Überschreibe …", lambda: self._install_and_identify(path, force=True),
-                      done=lambda name: f"Aktualisiert: {name}")
+        if isinstance(err, pm.AlreadyExists) and self.ask(t("Schon da"), f"{err}\n\n" + t("Überschreiben?")):
+            self.enqueue(Path(path).name, t("Datei"), lambda: self._install_and_identify(path, force=True),
+                         done=lambda name: t("Aktualisiert: {name}", name=name), local=True)
             return True
         return False
 
     def toggle_selected(self) -> None:
         if any(m["workshop"] for m in self._selected()):
             QMessageBox.information(
-                self, "Workshop-Mods an/aus",
-                "Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
+                self, t("Workshop-Mods an/aus"),
+                t("Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
                 "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, "
                 "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
-                "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.")
+                "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um."))
         sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:
             return
@@ -948,7 +1079,7 @@ class MainWindow(QMainWindow):
             except pm.ParamodError as e:
                 errors.append(str(e))
         self.refresh()
-        self.say("; ".join(errors) if errors else f"{len(sel)} Mod(s) umgeschaltet.")
+        self.say("; ".join(errors) if errors else t("{n} Mod(s) umgeschaltet.", n=len(sel)))
 
     def remove_selected(self) -> None:
         ws = [m for m in self._selected() if m["workshop"]]
@@ -958,7 +1089,7 @@ class MainWindow(QMainWindow):
         if not sel:
             return
         names = "\n".join(f"• {m['name']}" for m in sel[:12])
-        if not self.ask("Wirklich löschen?", f"Diese Mods werden gelöscht, nicht nur deaktiviert:\n\n{names}",
+        if not self.ask(t("Wirklich löschen?"), t("Diese Mods werden gelöscht, nicht nur deaktiviert:") + f"\n\n{names}",
                         warn=True):
             return
         errors = []
@@ -968,18 +1099,18 @@ class MainWindow(QMainWindow):
             except (pm.ParamodError, OSError) as e:
                 errors.append(f"{m['name']}: {e}")
         self.refresh()
-        self.say("; ".join(errors) if errors else f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
+        self.say("; ".join(errors) if errors else t("{n} Mod(s) entfernt. Weg ist weg.", n=len(sel)))
 
     def unsubscribe(self, items: list[dict]) -> None:
         names = "\n".join(f"• {m['title'] or m['workshop_id']}" for m in items[:8])
-        if not self.ask("Workshop-Abo kündigen",
-                        f"{names}\n\nLöschen geht bei Workshop-Mods nur über das Abo: Ich öffne die "
+        if not self.ask(t("Workshop-Abo kündigen"),
+                        f"{names}\n\n" + t("Löschen geht bei Workshop-Mods nur über das Abo: Ich öffne die "
                         "Workshop-Seite im Steam-Client, dort auf „Abonniert“ klicken. Steam löscht die "
-                        "Dateien dann selbst.\n(Oder im Spiel: Hauptmenü → Mods → Mülleimer.)"):
+                        "Dateien dann selbst.\n(Oder im Spiel: Hauptmenü → Mods → Mülleimer.)")):
             return
         for m in items[:8]:
             pm.open_url(pm.workshop_page(m["workshop_id"]))
-        self.say("Steam öffnet die Workshop-Seite(n). Kündigen musst du dort selbst klicken.")
+        self.say(t("Steam öffnet die Workshop-Seite(n). Kündigen musst du dort selbst klicken."))
 
     def open_selected_page(self) -> None:
         sel = self._selected()
@@ -1006,7 +1137,7 @@ class MainWindow(QMainWindow):
         if not m:
             return
         menu = GlassMenu(self)
-        add = lambda text, fn: menu.addAction(text).triggered.connect(fn)  # noqa: E731
+        add = lambda text, fn: menu.addAction(t(text)).triggered.connect(fn)  # noqa: E731
         if m["workshop"]:
             add("Workshop-Seite öffnen", self.open_selected_page)
             add("Ordner öffnen", lambda: open_path(Path(m["path"])))
@@ -1047,21 +1178,22 @@ class MainWindow(QMainWindow):
     def _need_key(self) -> bool:
         if nx.get_key():
             return False
-        if self.ask("Nexus-API-Key fehlt", "Für Nexus braucht paramod deinen persönlichen API-Key "
-                                           "(kostenlos, kein Premium nötig). Zu den Einstellungen?"):
+        if self.ask(t("Nexus-API-Key fehlt"), t("Für Nexus braucht paramod deinen persönlichen API-Key "
+                                              "(kostenlos, kein Premium nötig). Zu den Einstellungen?")):
             self.show_page("settings")
         return True
 
     def link_nexus(self, m: dict) -> None:
         if self._need_key():
             return
-        ref, ok = QInputDialog.getText(self, "Mit Nexus verknüpfen",
-                                       f"Nexus-Link oder Mod-ID für „{m['name']}“:\n"
-                                       "z. B. https://www.nexusmods.com/paralives/mods/123")
+        ref, ok = QInputDialog.getText(self, t("Mit Nexus verknüpfen"),
+                                       t("Nexus-Link oder Mod-ID für „{name}“:\n"
+                                         "z. B. https://www.nexusmods.com/paralives/mods/123", name=m["name"]))
         if ok and ref.strip():
             self._asked.discard(m["name"])  # neues Vorschaubild von Nexus holen
-            self._run("Frage Nexus …", lambda: nx.link_mod(m["name"], ref.strip()),
-                      done=lambda info: f"Verknüpft mit „{info.get('name')}“. Jetzt „Updates prüfen“.")
+            self._run(t("Frage Nexus …"), lambda: nx.link_mod(m["name"], ref.strip()),
+                      done=lambda info: t("Verknüpft mit „{name}“. Jetzt „Updates prüfen“.",
+                                          name=info.get("name")))
 
     def check_updates(self) -> None:
         use_cf = cf.available() and bool(cf.installed())
@@ -1086,13 +1218,14 @@ class MainWindow(QMainWindow):
 
         def done(res):
             if not res:
-                return ("Keine Mod mit Nexus oder CurseForge verknüpft. Über „Stöbern“ oder „Vortex“ "
-                        "Download“ installieren, oder Rechtsklick → Mit Nexus verknüpfen.")
+                return t("Keine Mod mit Nexus oder CurseForge verknüpft. Über „Stöbern“ oder „Vortex“ "
+                         "installieren, oder Rechtsklick → Mit Nexus verknüpfen.")
             n = sum(r["update"] for r in res)
             left = nx.rate_limits.get("X-RL-Daily-Remaining")
-            return (f"{n} Update(s) gefunden." if n else f"Alle {len(res)} Mods aktuell. Langweilig.") + \
-                (f"  (Nexus-Kontingent heute: {left})" if left is not None else "")
-        self._run("Suche Updates …", job, done=done)
+            return (t("{n} Update(s) gefunden.", n=n) if n
+                    else t("Alle {n} Mods aktuell. Langweilig.", n=len(res))) + \
+                ("  " + t("(Nexus-Kontingent heute: {left})", left=left) if left is not None else "")
+        self._run(t("Suche Updates …"), job, done=done)
 
     def get_updates(self, items: list[dict] | None = None) -> None:
         todo = items or [m for m in self._mods.values()
@@ -1100,50 +1233,50 @@ class MainWindow(QMainWindow):
         cf_todo = [m for m in todo if (m.get("curseforge") or {}).get("latest")]
         nx_todo = [m for m in todo if (m["nexus"] or {}).get("latest")]
         direct = nx_todo if nx.is_premium() else []
-        if cf_todo or direct:
-            def job():
-                n = 0
-                for m in cf_todo:
-                    try:
-                        with nx._Lock():
-                            cf.install(m["curseforge"]["mod_id"], progress=self._progress)
-                        n += 1
-                    except cf.NotDistributable as e:
-                        pm.open_url(e.url)
-                for m in direct:
-                    nx.update_mod(m["name"], self._progress)  # sperrt selbst
-                    n += 1
-                return n
-            self._run("Lade Updates …", job, done=lambda n: f"{n} Mod(s) aktualisiert.")
+        for m in cf_todo:  # jede Mod ein eigener Eintrag in „Downloads“
+            def job(m=m):
+                try:
+                    with nx._Lock():
+                        return cf.install(m["curseforge"]["mod_id"], progress=self._progress)
+                except cf.NotDistributable as e:
+                    pm.open_url(e.url)
+                    return None
+            self.enqueue(m["curseforge"].get("title") or m["name"], "CurseForge · Update", job,
+                         done=lambda name: t("Aktualisiert: {name}", name=name) if name
+                         else t("Download hier nicht erlaubt, Seite geöffnet."))
+        for m in direct:
+            self.enqueue(m["nexus"].get("title") or m["name"], "Nexus · Update",
+                         lambda m=m: nx.update_mod(m["name"], self._progress),  # sperrt selbst
+                         done=lambda _r, m=m: t("Aktualisiert: {name}", name=m["name"]))
         todo = [m for m in nx_todo if m not in direct]
         if not todo:
             return
         if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
-                "nxm-Links", "paramod ist noch nicht als Öffner für „Vortex“-Links "
-                "eingetragen. Jetzt eintragen?"):
+                "nxm-Links", t("paramod ist noch nicht als Öffner für „Vortex“-Links "
+                "eingetragen. Jetzt eintragen?")):
             self._register_nxm()
         for m in todo[:8]:
             pm.open_url(nx.update_mod(m["name"]))
-        self.say("Ohne Premium lädt nur Nexus selbst: im Browser „Vortex“ klicken, "
-                 "paramod installiert dann automatisch.")
+        self.say(t("Ohne Premium lädt nur Nexus selbst: im Browser „Vortex“ klicken, "
+                   "paramod installiert dann automatisch."))
 
     def _register_nxm(self) -> None:
         try:
             old = nx.nxm_handler()
             nx.register_nxm_handler()
-            msg = "paramod öffnet jetzt nxm://-Links."
+            msg = t("paramod öffnet jetzt nxm://-Links.")
             if old and old != nx.NXM_DESKTOP:
-                msg += f" Vorher war {old} zuständig."
+                msg += " " + t("Vorher war {old} zuständig.", old=old)
             self.say(msg)
         except pm.ParamodError as e:
-            QMessageBox.critical(self, "Hat nicht geklappt", str(e))
+            QMessageBox.critical(self, t("Hat nicht geklappt"), str(e))
         self._update_nexus_card()
 
     def open_mods_dir(self) -> None:
         d = pm.find_mods_dir()
         if d is None:
-            QMessageBox.information(self, "Nicht gefunden", "Mods-Ordner nicht gefunden. Unter "
-                                    "„Einstellungen“ kannst du ihn selbst setzen.")
+            QMessageBox.information(self, t("Nicht gefunden"), t("Mods-Ordner nicht gefunden. Unter "
+                                    "„Einstellungen“ kannst du ihn selbst setzen."))
             return
         open_path(d)
 
@@ -1167,19 +1300,20 @@ class MainWindow(QMainWindow):
             self.src_btns[key] = b
         bl.addWidget(seg)
         self.b_query = QLineEdit()
-        self.b_query.setPlaceholderText("Mods suchen … (Enter)")
+        self.b_query.setPlaceholderText(t("Mods suchen … (Enter)"))
         self.b_query.setClearButtonEnabled(True)
         self.b_query.returnPressed.connect(self.browse_search)
         bl.addWidget(self.b_query, 1)
         self.b_sort = GlassCombo()
-        self.b_sort.addItems(list(br.SORTS))
+        for s in br.SORTS:
+            self.b_sort.addItem(t(s), s)
         self.b_sort.currentIndexChanged.connect(lambda _: self.browse_search())
         bl.addWidget(self.b_sort)
         self.b_cat = GlassCombo()
-        self.b_cat.addItem("Alle Kategorien", None)
+        self.b_cat.addItem(t("Alle Kategorien"), None)
         self.b_cat.currentIndexChanged.connect(lambda _: self.browse_search())
         bl.addWidget(self.b_cat)
-        bl.addWidget(button("Suchen", self.browse_search, accent=True))
+        bl.addWidget(button(t("Suchen"), self.browse_search, accent=True))
         outer.addWidget(bar)
 
         row = QHBoxLayout()
@@ -1208,7 +1342,7 @@ class MainWindow(QMainWindow):
         self.b_empty.setAlignment(Qt.AlignCenter)
         eb.addWidget(self.b_empty)
         eb.addSpacing(10)
-        self.b_keybtn = button("CurseForge-Key eintragen", lambda: self.show_page("settings"), accent=True)
+        self.b_keybtn = button(t("CurseForge-Key eintragen"), lambda: self.show_page("settings"), accent=True)
         eb.addWidget(self.b_keybtn, 0, Qt.AlignHCenter)
         eb.addStretch(1)
         ll.addWidget(self.b_empty_box, 1)
@@ -1216,7 +1350,7 @@ class MainWindow(QMainWindow):
         foot.setContentsMargins(6, 4, 6, 0)
         self.b_count = label("", muted=True)
         foot.addWidget(self.b_count, 1)
-        self.b_more = button("Mehr laden", self.browse_more)
+        self.b_more = button(t("Mehr laden"), self.browse_more)
         foot.addWidget(self.b_more)
         ll.addLayout(foot)
         row.addWidget(left, 1)
@@ -1237,8 +1371,8 @@ class MainWindow(QMainWindow):
             w.setTextInteractionFlags(Qt.TextSelectableByMouse)
             dl.addWidget(w)
         dl.addStretch(1)
-        self.b_install = button("Installieren", self.browse_install, accent=True)
-        self.b_open = button("Seite öffnen", self.browse_open)
+        self.b_install = button(t("Installieren"), self.browse_install, accent=True)
+        self.b_open = button(t("Seite öffnen"), self.browse_open)
         r = QHBoxLayout()
         r.addWidget(self.b_install, 1)
         r.addWidget(self.b_open)
@@ -1255,14 +1389,14 @@ class MainWindow(QMainWindow):
             b.setChecked(k == source)
         self.b_cat.blockSignals(True)
         self.b_cat.clear()
-        self.b_cat.addItem("Alle Kategorien", None)
+        self.b_cat.addItem(t("Alle Kategorien"), None)
         self.b_cat.blockSignals(False)
         self._b_items, self._b_total = [], 0
         self.b_list.clear()
         if source == "curseforge" and not cf.available():
-            self._browse_state("CurseForge braucht einen API-Key, und den gibt's nur per Antrag. "
+            self._browse_state(t("CurseForge braucht einen API-Key, und den gibt's nur per Antrag. "
                                "Sobald er da ist, in den Einstellungen eintragen, dann geht hier "
-                               "alles von allein.", key_button=True)
+                               "alles von allein."), key_button=True)
             return
         self._browse_state("")
 
@@ -1272,7 +1406,7 @@ class MainWindow(QMainWindow):
             cur = self.b_cat.currentData()
             self.b_cat.blockSignals(True)
             self.b_cat.clear()
-            self.b_cat.addItem("Alle Kategorien", None)
+            self.b_cat.addItem(t("Alle Kategorien"), None)
             for name, val in cats or []:
                 self.b_cat.addItem(name, val)
             i = self.b_cat.findData(cur)
@@ -1303,15 +1437,15 @@ class MainWindow(QMainWindow):
             self._b_items, self._b_total = [], 0
             self.b_list.clear()
         token = self._b_token
-        term, sort, cat = self.b_query.text(), self.b_sort.currentText(), self.b_cat.currentData()
+        term, sort, cat = self.b_query.text(), self.b_sort.currentData(), self.b_cat.currentData()
         adult = bool(pm.load_state()["settings"].get("browse_adult"))
         offset = len(self._b_items)
         self._b_loading = True
         self.b_more.setEnabled(False)
-        self.b_count.setText("Frage " + br.SOURCES[source] + " …")
+        self.b_count.setText(t("Frage {src} …", src=br.SOURCES[source]))
         if not more:
             self._browse_state("")
-            self.b_count.setText("Frage " + br.SOURCES[source] + " …")
+            self.b_count.setText(t("Frage {src} …", src=br.SOURCES[source]))
 
         def got(res, err):
             if token != self._b_token or source != self._b_source:
@@ -1320,9 +1454,9 @@ class MainWindow(QMainWindow):
             self.b_more.setEnabled(True)
             if err:
                 if not self._b_items:
-                    self._browse_state(f"Hat nicht geklappt:\n{err}")
+                    self._browse_state(t("Hat nicht geklappt:") + f"\n{err}")
                 else:
-                    self.say(f"Fehler: {err}")
+                    self.say(t("Fehler: {e}", e=err))
                 return
             items, total = res
             self._b_total = total
@@ -1334,11 +1468,11 @@ class MainWindow(QMainWindow):
                 self.b_list.addItem(w)
                 self._want_image(it.get("thumb_url"))
             if not self._b_items:
-                self._browse_state("Nichts gefunden. Entweder gibt's die Mod nicht, oder du hast dich "
-                                   "vertippt. Statistisch eher Letzteres.")
+                self._browse_state(t("Nichts gefunden. Entweder gibt's die Mod nicht, oder du hast dich "
+                                   "vertippt. Statistisch eher Letzteres."))
                 return
             self._browse_state("")
-            self.b_count.setText(f"{len(self._b_items)} von {total} · {br.SOURCES[source]}")
+            self.b_count.setText(t("{n} von {total} · {src}", n=len(self._b_items), total=total, src=br.SOURCES[source]))
         self.pool.start(BgJob(lambda: br.search(source, term, sort, cat, offset, br.PAGE_SIZE, adult),
                               self.bridge, got))
 
@@ -1360,10 +1494,10 @@ class MainWindow(QMainWindow):
         if not it:
             self.b_big.setPixmap(placeholder(br.SOURCES[self._b_source], self.b_big.size(), 16))
             self.b_title.setText(br.SOURCES[self._b_source])
-            self.b_meta.setText("Mod anklicken für Details. Doppelklick installiert.")
+            self.b_meta.setText(t("Mod anklicken für Details. Doppelklick installiert."))
             self.b_summary.setText("")
             self.b_hint.setText("")
-            self.b_install.setText("Installieren")
+            self.b_install.setText(t("Installieren"))
             self.b_install.setEnabled(False)
             self.b_open.setEnabled(False)
             return
@@ -1371,63 +1505,64 @@ class MainWindow(QMainWindow):
         img_url = it.get("image_url") if self._net_images.get(it.get("image_url") or "") else it.get("thumb_url")
         self.b_big.setPixmap(self.net_thumb(img_url, it["name"], self.b_big.size(), 16))
         self.b_title.setText(it["name"])
-        bits = [f"von {it['author'] or '?'}"]
+        bits = [t("von {who}", who=it["author"] or "?")]
         if it.get("version"):
             bits.append(f"Version {it['version']}")
         if it.get("category"):
             bits.append(it["category"])
-        bits.append(f"{short_num(it['downloads'])} Downloads · {short_num(it['likes'])} {it['likes_label']}")
+        bits.append(f"{short_num(it['downloads'])} Downloads · {short_num(it['likes'])} {t(it['likes_label'])}")
         if it.get("updated"):
-            bits.append(f"aktualisiert {it['updated']}")
+            bits.append(t("aktualisiert {d}", d=it["updated"]))
         self.b_meta.setText("\n".join(bits))
         self.b_summary.setText(it.get("summary") or "")
         text, hint = self._install_label(it)
         self.b_install.setText(text)
-        self.b_install.setEnabled(not self._busy)
+        self.b_install.setEnabled(True)
         self.b_open.setEnabled(True)
         self.b_hint.setText(hint)
 
     def _install_label(self, it: dict) -> tuple[str, str]:
         again = bool(it.get("installed"))
-        inst = f"Installiert als {it['installed']}. " if again else ""
+        inst = t("Installiert als {name}.", name=it["installed"]) + " " if again else ""
+        install = t("Neu installieren") if again else t("Installieren")
         if it["source"] == "curseforge":
             if not it.get("distributable", True):
-                return "Auf CurseForge laden", inst + ("Der Autor erlaubt Downloads nur über CurseForge "
-                                                       "selbst. Zip dort laden, dann „Mod installieren“.")
-            return ("Neu installieren" if again else "Installieren"), inst + "Lädt direkt über die CurseForge-API."
+                return t("Auf CurseForge laden"), inst + t("Der Autor erlaubt Downloads nur über CurseForge "
+                                                           "selbst. Zip dort laden, dann „Mod installieren“.")
+            return install, inst + t("Lädt direkt über die CurseForge-API.")
         if nx.is_premium():
-            return ("Neu installieren" if again else "Installieren"), inst + "Premium: lädt direkt."
-        return "Über Nexus laden", inst + ("Ohne Premium lädt nur Nexus selbst: Seite öffnet sich, dort "
-                                           "beim Download auf „Vortex“ klicken (in der Dateiliste heißt "
-                                           "der Knopf „Mod Manager Download“). Keine Sorge, Vortex "
-                                           "brauchst du nicht, paramod fängt den Link ab und "
-                                           "installiert den Rest.")
+            return install, inst + t("Premium: lädt direkt.")
+        return t("Über Nexus laden"), inst + t("Ohne Premium lädt nur Nexus selbst: Seite öffnet sich, dort "
+                                               "beim Download auf „Vortex“ klicken (in der Dateiliste heißt "
+                                               "der Knopf „Mod Manager Download“). Keine Sorge, Vortex "
+                                               "brauchst du nicht, paramod fängt den Link ab und "
+                                               "installiert den Rest.")
 
     def browse_install(self) -> None:
         it = self._browse_item()
-        if not it or self._busy:
+        if not it:
             return
         if it["source"] == "curseforge" and not it.get("distributable", True):
             pm.open_url(it["page_url"])
-            self.say("Geöffnet. Der Autor will, dass du über CurseForge lädst. Respektieren wir mal.")
+            self.say(t("Geöffnet. Der Autor will, dass du über CurseForge lädst. Respektieren wir mal."))
             return
         if it["source"] == "nexus" and not nx.is_premium():
             if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
-                    "nxm-Links", "paramod ist noch nicht als Öffner für „Vortex“-Links "
-                    "eingetragen. Jetzt eintragen?"):
+                    "nxm-Links", t("paramod ist noch nicht als Öffner für „Vortex“-Links "
+                    "eingetragen. Jetzt eintragen?")):
                 self._register_nxm()
             pm.open_url(nx.mod_page(it["id"]))
-            self.say(f"„{it['name']}“: im Browser „Vortex“ klicken, paramod übernimmt.")
+            self.say(t("„{name}“: im Browser „Vortex“ klicken, paramod übernimmt.", name=it["name"]))
             return
 
         def done(res):
             name, url = res
             if url:
                 pm.open_url(url)
-                return "Download hier nicht erlaubt, Seite geöffnet."
+                return t("Download hier nicht erlaubt, Seite geöffnet.")
             self._mark_installed(it, name)
-            return f"Installiert: {name}"
-        self._run(f"Lade „{it['name']}“ …", lambda: br.install(it, self._progress), done=done)
+            return t("Installiert: {name}", name=name)
+        self.enqueue(it["name"], br.SOURCES[it["source"]], lambda: br.install(it, self._progress), done=done)
 
     def _mark_installed(self, it: dict, name: str) -> None:
         """Qt gibt Kopien der Item-Daten raus, deshalb Karte und Liste ausdrücklich nachziehen."""
@@ -1473,6 +1608,165 @@ class MainWindow(QMainWindow):
                                      else placeholder(name, size, radius))
         return self._net_thumbs[key]
 
+    # ------------------------------------------------------------------ Downloads (Warteschlange)
+    def _build_downloads(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        box, bl = glass_box(margins=(10, 10, 10, 12))
+        self.dl_list = QListWidget()
+        self.dl_list.setItemDelegate(DownloadDelegate(self))
+        self.dl_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.dl_list.setMouseTracking(True)
+        self.dl_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.dl_list.viewport().setAutoFillBackground(False)
+        self.dl_list.itemSelectionChanged.connect(self._dl_buttons)
+        bl.addWidget(self.dl_list, 1)
+        self.dl_empty = label(t("Noch nichts geladen. Installierst du etwas (Stöbern, „Vortex“-Klick auf "
+                                "Nexus, Updates, eigene Zips), taucht es hier auf: was fertig ist, was "
+                                "gerade läuft und was noch wartet."), muted=True, wrap=True)
+        self.dl_empty.setAlignment(Qt.AlignCenter)
+        bl.addWidget(self.dl_empty, 1)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(6, 4, 6, 0)
+        self.dl_count = label("", muted=True)
+        bar.addWidget(self.dl_count, 1)
+        self.dl_cancel = button(t("Aus Warteschlange nehmen"), self._dl_cancel)
+        self.dl_retry = button(t("Nochmal versuchen"), self._dl_retry)
+        self.dl_clear = button(t("Erledigte ausblenden"), self._dl_clear)
+        for b in (self.dl_cancel, self.dl_retry, self.dl_clear):
+            bar.addWidget(b)
+        bl.addLayout(bar)
+        lay.addWidget(box, 1)
+        return page
+
+    def enqueue(self, title: str, source: str, fn, done=None, on_error=None, local: bool = False) -> dict:
+        """Download/Installation in die Warteschlange. Läuft einer nach dem anderen, weil paramod
+        state.json und den Mods-Ordner nicht von zwei Jobs gleichzeitig umgraben lassen will."""
+        self._dl_seq += 1
+        e = {"id": self._dl_seq, "title": title, "source": source, "state": "queued", "d": 0, "t": 0,
+             "msg": "", "fn": fn, "done": done, "on_error": on_error, "local": local,
+             "added": time.time(), "finished": None}
+        self.downloads.append(e)
+        if fn is None:
+            return e  # nur Protokoll-Eintrag (z. B. kaputter nxm-Link), Aufrufer setzt den Status
+        if self._busy:
+            self.say(t("„{name}“ steht in der Warteschlange (Platz {n}).", name=title, n=self._queued_pos(e)))
+        self._refresh_downloads()
+        self._pump_downloads()
+        return e
+
+    def _queued(self) -> list[dict]:
+        return [x for x in self.downloads if x["state"] == "queued"]
+
+    def _queued_pos(self, e: dict) -> int:
+        q = self._queued()
+        return q.index(e) + 1 if e in q else 0
+
+    def _pump_downloads(self) -> None:
+        if self._busy:
+            return
+        q = self._queued()
+        if not q:
+            return
+        e = q[0]
+        e["state"] = "install" if e["local"] else "download"
+        e["d"] = e["t"] = 0
+        self._active_dl = e
+        rest = len(q) - 1
+        msg = (t("Installiere „{name}“ …", name=e["title"]) if e["local"]
+               else t("Lade „{name}“ …", name=e["title"]))
+        if rest:
+            msg += "  " + t("({n} weitere warten)", n=rest)
+
+        def done(res):
+            text = e["done"](res) if e["done"] else t("Fertig.")
+            e.update(state="done", msg=text or "", finished=time.time())
+            return text
+
+        def failed(exc):
+            e.update(state="error", msg=str(exc), finished=time.time())
+            if not (e["on_error"] and e["on_error"](exc)):
+                self.say(t("Fehler bei „{name}“: {e}", name=e["title"], e=exc))
+                if self.stack.currentWidget() is not self.pages["downloads"]:
+                    self._dl_alert = True
+            return True  # kein Popup: der Fehler steht in „Downloads“, die Schlange läuft weiter
+        self._run(msg, e["fn"], done=done, on_error=failed)
+        self._refresh_downloads()
+
+    def _dl_sorted(self) -> list[dict]:
+        active = [x for x in self.downloads if x["state"] in ("download", "install")]
+        ended = sorted((x for x in self.downloads if x["state"] in ("done", "error", "cancelled")),
+                       key=lambda x: x["finished"] or 0, reverse=True)
+        return active + self._queued() + ended
+
+    def _refresh_downloads(self) -> None:
+        if not hasattr(self, "dl_list"):
+            return
+        sel = self._dl_selected()
+        keep = sel["id"] if sel else None
+        self.dl_list.blockSignals(True)
+        self.dl_list.clear()
+        for e in self._dl_sorted():
+            it = QListWidgetItem()
+            it.setData(Qt.UserRole, e["id"])
+            self.dl_list.addItem(it)
+            if e["id"] == keep:
+                it.setSelected(True)
+        self.dl_list.blockSignals(False)
+        self.dl_list.setVisible(bool(self.downloads))
+        self.dl_empty.setVisible(not self.downloads)
+        n_q = len(self._queued())
+        n_done = sum(x["state"] == "done" for x in self.downloads)
+        n_err = sum(x["state"] == "error" for x in self.downloads)
+        running = 1 if self._active_dl else 0
+        self.dl_count.setText(t("{run} läuft · {q} warten · {ok} fertig · {err} Fehler",
+                                run=running, q=n_q, ok=n_done, err=n_err) if self.downloads else "")
+        self._dl_buttons()
+        self._update_dl_tab()
+
+    def _update_dl_tab(self) -> None:
+        if not hasattr(self, "tab_btns"):
+            return
+        open_ = len(self._queued()) + (1 if self._active_dl else 0)
+        text = t("Downloads") + (f" ({open_})" if open_ else "") + (" ⚠" if self._dl_alert else "")
+        self.tab_btns["downloads"].setText(text)
+
+    def _dl_entry(self, ident) -> dict | None:
+        return next((x for x in self.downloads if x["id"] == ident), None)
+
+    def _dl_selected(self) -> dict | None:
+        if not hasattr(self, "dl_list"):
+            return None
+        sel = self.dl_list.selectedItems()
+        return self._dl_entry(sel[0].data(Qt.UserRole)) if sel else None
+
+    def _dl_buttons(self) -> None:
+        e = self._dl_selected()
+        self.dl_cancel.setEnabled(bool(e and e["state"] == "queued"))
+        self.dl_retry.setEnabled(bool(e and e["state"] in ("error", "cancelled") and e["fn"]))
+        self.dl_clear.setEnabled(any(x["state"] in ("done", "error", "cancelled") for x in self.downloads))
+
+    def _dl_cancel(self) -> None:
+        e = self._dl_selected()
+        if e and e["state"] == "queued":
+            e.update(state="cancelled", msg=t("Aus der Warteschlange genommen."), finished=time.time())
+            self._refresh_downloads()
+
+    def _dl_retry(self) -> None:
+        e = self._dl_selected()
+        if e and e["fn"] and e["state"] in ("error", "cancelled"):
+            e.update(state="queued", msg="", d=0, t=0, finished=None, added=time.time())
+            self.downloads.remove(e)
+            self.downloads.append(e)  # hinten anstellen, wie alle anderen auch
+            self._refresh_downloads()
+            self._pump_downloads()
+
+    def _dl_clear(self) -> None:
+        self.downloads = [x for x in self.downloads if x["state"] not in ("done", "error", "cancelled")]
+        self._dl_alert = False
+        self._refresh_downloads()
+
     # ------------------------------------------------------------------ Loader
     def _scroll_page(self) -> tuple[QScrollArea, QVBoxLayout]:
         area = QScrollArea()
@@ -1490,13 +1784,13 @@ class MainWindow(QMainWindow):
     def _build_loader(self) -> QWidget:
         area, lay = self._scroll_page()
         top = QHBoxLayout()
-        intro = label("Script-Mods brauchen BepInEx im Spielordner. paramod lädt alles direkt von den "
+        intro = label(t("Script-Mods brauchen BepInEx im Spielordner. paramod lädt alles direkt von den "
                       "offiziellen GitHub-Releases und installiert BepInEx automatisch mit, sobald du "
                       "einen Script-Mod installierst. Entfernen löscht nur die Loader-Dateien, "
-                      "Plugins und Configs bleiben liegen.", muted=True)
+                      "Plugins und Configs bleiben liegen."), muted=True)
         intro.setWordWrap(True)
         top.addWidget(intro, 1)
-        self.btn_all = button("Alles Empfohlene installieren", self.install_all, accent=True)
+        self.btn_all = button(t("Alles Empfohlene installieren"), self.install_all, accent=True)
         top.addWidget(self.btn_all, 0, Qt.AlignTop)
         lay.addLayout(top)
         self.loader_box = QVBoxLayout()
@@ -1505,21 +1799,21 @@ class MainWindow(QMainWindow):
 
         lc, ll = glass_box()
         row = QHBoxLayout()
-        row.addWidget(label("Steam-Startoption (Proton)", h2=True))
+        row.addWidget(label(t("Steam-Startoption (Proton)"), h2=True))
         row.addStretch(1)
         self.launch_lbl = label("")
         row.addWidget(self.launch_lbl)
         ll.addLayout(row)
-        t = label("Ohne diese Zeile lädt Proton BepInEx einfach nicht. Steam → Paralives → Eigenschaften → "
+        txt = label(t("Ohne diese Zeile lädt Proton BepInEx einfach nicht. Steam → Paralives → Eigenschaften → "
                   "Allgemein → Startoptionen. paramod ändert Steams Config absichtlich nicht selbst, das "
-                  "geht schief, während Steam läuft.", muted=True)
-        t.setWordWrap(True)
-        ll.addWidget(t)
+                  "geht schief, während Steam läuft."), muted=True)
+        txt.setWordWrap(True)
+        ll.addWidget(txt)
         row = QHBoxLayout()
         e = QLineEdit(pm.PROTON_LAUNCH_OPTION)
         e.setReadOnly(True)
         row.addWidget(e, 1)
-        row.addWidget(button("Kopieren", self._copy_launch))
+        row.addWidget(button(t("Kopieren"), self._copy_launch))
         ll.addLayout(row)
         lay.addWidget(lc)
         lay.addStretch(1)
@@ -1538,24 +1832,24 @@ class MainWindow(QMainWindow):
             g.setColumnStretch(1, 1)
             g.addWidget(label(l["title"], h2=True), 0, 0)
             if l["installed"]:
-                st = label(f"installiert{' · v' + l['version'] if l['version'] else ''}")
+                st = label(t("installiert") + (" · v" + l["version"] if l["version"] else ""))
                 st.setStyleSheet(f"color: {OK.name()};")
             else:
-                st = label("nicht installiert")
+                st = label(t("nicht installiert"))
                 st.setStyleSheet(f"color: {WARN.name()};")
             g.addWidget(st, 0, 1)
-            b1 = button("Aktualisieren" if l["installed"] else "Installieren",
+            b1 = button(t("Aktualisieren") if l["installed"] else t("Installieren"),
                         lambda _=False, k=l["key"]: self.install_loader(k), accent=not l["installed"])
             b1.setEnabled(not self._busy and gd is not None)
-            b2 = button("Entfernen", lambda _=False, k=l["key"]: self.uninstall_loader(k))
+            b2 = button(t("Entfernen"), lambda _=False, k=l["key"]: self.uninstall_loader(k))
             b2.setEnabled(l["managed"] and not self._busy)
             bb = QHBoxLayout()
             bb.addWidget(b1)
             bb.addWidget(b2)
             g.addLayout(bb, 0, 2, 2, 1, Qt.AlignRight | Qt.AlignTop)
-            note = l["about"]
+            note = t(l["about"])
             if l["installed"] and not l["managed"]:
-                note += "\nVon Hand installiert: paramod kann aktualisieren, entfernt aber nur Eigenes."
+                note += "\n" + t("Von Hand installiert: paramod kann aktualisieren, entfernt aber nur Eigenes.")
             n = label(note, muted=True)
             n.setWordWrap(True)
             g.addWidget(n, 1, 0, 1, 2)
@@ -1564,27 +1858,29 @@ class MainWindow(QMainWindow):
             self.loader_box.addWidget(c)
         self.btn_all.setEnabled(any(not l["installed"] for l in status) and gd is not None and not self._busy)
         lo = pm.launch_option_set()
-        self.launch_lbl.setText({True: "✓ gesetzt", False: "✗ fehlt", None: "Status unbekannt"}[lo])
+        self.launch_lbl.setText(t({True: "✓ gesetzt", False: "✗ fehlt", None: "Status unbekannt"}[lo]))
         self.launch_lbl.setStyleSheet(f"color: {({True: OK, False: BAD, None: MUTED}[lo]).name()};")
 
     def install_loader(self, key: str) -> None:
         title = pm.LOADERS[key]["title"]
-        self._run(f"Lade {title} …", lambda: pm.install_loader(key, progress=self._progress),
-                  done=lambda v: f"{title} {v} installiert. Startoption nicht vergessen.")
+        self.enqueue(title, "Loader", lambda: pm.install_loader(key, progress=self._progress),
+                     done=lambda v: t("{title} {v} installiert. Startoption nicht vergessen.", title=title, v=v))
 
     def install_all(self) -> None:
-        self._run("Lade alles Empfohlene …", lambda: pm.install_recommended(progress=self._progress),
-                  done=lambda done: "Installiert: " + (", ".join(done) or "nichts, war schon alles da."))
+        self.enqueue(t("Alles Empfohlene"), "Loader", lambda: pm.install_recommended(progress=self._progress),
+                     done=lambda done: t("Installiert: {name}",
+                                         name=", ".join(done) or t("nichts, war schon alles da.")))
 
     def uninstall_loader(self, key: str) -> None:
-        if self.ask("Loader entfernen?", f"{pm.LOADERS[key]['title']} entfernen? "
-                                         "Plugins und Configs bleiben liegen."):
-            self._run("Entferne …", lambda: pm.uninstall_loader(key),
-                      done=lambda _: f"{pm.LOADERS[key]['title']} entfernt.")
+        title = pm.LOADERS[key]["title"]
+        if self.ask(t("Loader entfernen?"), t("{title} entfernen? Plugins und Configs bleiben liegen.",
+                                              title=title)):
+            self._run(t("Entferne …"), lambda: pm.uninstall_loader(key),
+                      done=lambda _: t("{title} entfernt.", title=title))
 
     def _copy_launch(self) -> None:
         QGuiApplication.clipboard().setText(pm.PROTON_LAUNCH_OPTION)
-        self.say("Startoption kopiert. Jetzt in Steam einfügen, das kann ich dir nicht abnehmen.")
+        self.say(t("Startoption kopiert. Jetzt in Steam einfügen, das kann ich dir nicht abnehmen."))
 
     # ------------------------------------------------------------------ Einstellungen
     def _build_settings(self) -> QWidget:
@@ -1592,13 +1888,13 @@ class MainWindow(QMainWindow):
         settings = pm.load_state()["settings"]
 
         c, cl = glass_box()
-        cl.addWidget(label("Pfade", h2=True))
-        cl.addWidget(label("Leer lassen = automatisch erkennen.", muted=True))
+        cl.addWidget(label(t("Pfade"), h2=True))
+        cl.addWidget(label(t("Leer lassen = automatisch erkennen."), muted=True))
         g = QGridLayout()
         g.setColumnStretch(1, 1)
         self.path_edits: dict[str, QLineEdit] = {}
         for row, (key, text) in enumerate((("mods_dir", "Mods-Ordner"), ("game_dir", "Spielordner"))):
-            g.addWidget(label(text), row, 0)
+            g.addWidget(label(t(text)), row, 0)
             e = QLineEdit(settings.get(key, ""))
             self.path_edits[key] = e
             g.addWidget(e, row, 1)
@@ -1606,35 +1902,35 @@ class MainWindow(QMainWindow):
         cl.addLayout(g)
         r = QHBoxLayout()
         r.addStretch(1)
-        r.addWidget(button("Speichern", self._save_settings, accent=True))
+        r.addWidget(button(t("Speichern"), self._save_settings, accent=True))
         cl.addLayout(r)
         lay.addWidget(c)
 
         n, nl = glass_box()
         nl.addWidget(label("Nexus Mods", h2=True))
-        t = label("Persönlicher API-Key (kostenlos, ohne Premium) für Update-Prüfung und Vorschaubilder. "
-                  f"Liegt nur lokal in {nx.KEY_FILE} (nur für dich lesbar), nie im Repo. Downloads ohne "
-                  "Premium: auf Nexus „Vortex“ bzw. „Mod Manager Download“ klicken, paramod übernimmt den "
-                  "nxm://-Link (Vortex selbst brauchst du nicht).",
-                  muted=True)
-        t.setWordWrap(True)
-        nl.addWidget(t)
+        txt = label(t("Persönlicher API-Key (kostenlos, ohne Premium) für Update-Prüfung und Vorschaubilder. "
+                    "Liegt nur lokal in {path} (nur für dich lesbar), nie im Repo. Downloads ohne "
+                    "Premium: auf Nexus „Vortex“ bzw. „Mod Manager Download“ klicken, paramod übernimmt den "
+                    "nxm://-Link (Vortex selbst brauchst du nicht).", path=nx.KEY_FILE),
+                    muted=True)
+        txt.setWordWrap(True)
+        nl.addWidget(txt)
         r = QHBoxLayout()
-        r.addWidget(label("API-Key"))
+        r.addWidget(label(t("API-Key")))
         self.key_edit = QLineEdit(nx.get_key() or "")
         self.key_edit.setEchoMode(QLineEdit.Password)
         r.addWidget(self.key_edit, 1)
-        r.addWidget(button("Key holen", lambda: pm.open_url(nx.KEY_PAGE)))
-        r.addWidget(button("Prüfen && speichern", self._save_key, accent=True))
+        r.addWidget(button(t("Key holen"), lambda: pm.open_url(nx.KEY_PAGE)))
+        r.addWidget(button(t("Prüfen && speichern"), self._save_key, accent=True))
         nl.addLayout(r)
         r = QHBoxLayout()
         self.nexus_lbl = label("", muted=True)
         r.addWidget(self.nexus_lbl, 1)
-        self.btn_nxm = button("Als nxm://-Handler eintragen", self._register_nxm)
+        self.btn_nxm = button(t("Als nxm://-Handler eintragen"), self._register_nxm)
         r.addWidget(self.btn_nxm)
         nl.addLayout(r)
         self._update_nexus_card()
-        self.chk_adult = QCheckBox("Beim Stöbern auch Mods ab 18 zeigen")
+        self.chk_adult = QCheckBox(t("Beim Stöbern auch Mods ab 18 zeigen"))
         self.chk_adult.setChecked(bool(settings.get("browse_adult")))
         self.chk_adult.toggled.connect(self._set_adult)
         nl.addWidget(self.chk_adult)
@@ -1642,35 +1938,49 @@ class MainWindow(QMainWindow):
 
         c2, cl2 = glass_box()
         cl2.addWidget(label("CurseForge", h2=True))
-        t = label("Für Stöbern, Downloads und Updates von CurseForge. Den Key gibt's nur per Antrag "
-                  f"(CurseForge for Studios). Liegt nur lokal in {cf.KEY_FILE} (nur für dich lesbar). "
-                  "Ohne Key bleibt CurseForge einfach aus.", muted=True)
-        t.setWordWrap(True)
-        cl2.addWidget(t)
+        txt = label(t("Für Stöbern, Downloads und Updates von CurseForge. Den Key gibt's nur per Antrag "
+                    "(CurseForge for Studios). Liegt nur lokal in {path} (nur für dich lesbar). "
+                    "Ohne Key bleibt CurseForge einfach aus.", path=cf.KEY_FILE), muted=True)
+        txt.setWordWrap(True)
+        cl2.addWidget(txt)
         r = QHBoxLayout()
-        r.addWidget(label("API-Key"))
+        r.addWidget(label(t("API-Key")))
         self.cf_edit = QLineEdit(cf.get_key() or "")
         self.cf_edit.setEchoMode(QLineEdit.Password)
         r.addWidget(self.cf_edit, 1)
-        r.addWidget(button("Konsole", lambda: pm.open_url(cf.KEY_PAGE)))
-        r.addWidget(button("Prüfen && speichern", self._save_cf_key, accent=True))
+        r.addWidget(button(t("Konsole"), lambda: pm.open_url(cf.KEY_PAGE)))
+        r.addWidget(button(t("Prüfen && speichern"), self._save_cf_key, accent=True))
         cl2.addLayout(r)
         self.cf_lbl = label("", muted=True)
         cl2.addWidget(self.cf_lbl)
         self._update_cf_card()
         lay.addWidget(c2)
 
+        lg, lgl = glass_box()
+        lgl.addWidget(label("Sprache / Language", h2=True))
+        r = QHBoxLayout()
+        self.lang_combo = GlassCombo()
+        for code, name in i18n.LANGUAGES.items():
+            self.lang_combo.addItem(t(name) if code == "auto" else name, code)
+        self.lang_combo.setCurrentIndex(max(0, self.lang_combo.findData(settings.get("language") or "auto")))
+        self.lang_combo.currentIndexChanged.connect(lambda _: self._set_language(self.lang_combo.currentData()))
+        r.addWidget(self.lang_combo)
+        r.addWidget(label(t("Automatisch = Systemsprache. Wirkt nach einem Neustart von paramod."),
+                          muted=True, wrap=True), 1)
+        lgl.addLayout(r)
+        lay.addWidget(lg)
+
         a, al = glass_box()
-        al.addWidget(label("Aussehen", h2=True))
-        self.chk_see = QCheckBox("Echter Durchblick: Desktop scheint durchs Fenster (braucht Neustart)")
+        al.addWidget(label(t("Aussehen"), h2=True))
+        self.chk_see = QCheckBox(t("Echter Durchblick: Desktop scheint durchs Fenster (braucht Neustart)"))
         self.chk_see.setChecked(self.see_through)
         self.chk_see.toggled.connect(self._set_see_through)
         al.addWidget(self.chk_see)
-        t = label("Braucht einen Compositor. Unscharf wird der Desktop dahinter nur unter KDE (X11). "
-                  "Unter GNOME ist er dann klar zu sehen, was je nach Hintergrundbild eher Mut erfordert.",
-                  muted=True)
-        t.setWordWrap(True)
-        al.addWidget(t)
+        txt = label(t("Braucht einen Compositor. Unscharf wird der Desktop dahinter nur unter KDE (X11). "
+                  "Unter GNOME ist er dann klar zu sehen, was je nach Hintergrundbild eher Mut erfordert."),
+                    muted=True)
+        txt.setWordWrap(True)
+        al.addWidget(txt)
         lay.addWidget(a)
 
         i, il = glass_box()
@@ -1680,8 +1990,8 @@ class MainWindow(QMainWindow):
         il.addWidget(self.detect_lbl)
         r = QHBoxLayout()
         r.addStretch(1)
-        r.addWidget(button("Mods-Ordner öffnen", self.open_mods_dir))
-        r.addWidget(button("Spielordner öffnen", self._open_game))
+        r.addWidget(button(t("Mods-Ordner öffnen"), self.open_mods_dir))
+        r.addWidget(button(t("Spielordner öffnen"), self._open_game))
         il.addLayout(r)
         self._update_detect()
         lay.addWidget(i)
@@ -1695,14 +2005,24 @@ class MainWindow(QMainWindow):
         else:
             state["settings"].pop("see_through", None)
         pm.save_state(state)
-        self.say("Gemerkt. Wirkt nach einem Neustart von paramod.")
+        self.say(t("Gemerkt. Wirkt nach einem Neustart von paramod."))
+
+    def _set_language(self, code: str) -> None:
+        state = pm.load_state()
+        if code in ("de", "en"):
+            state["settings"]["language"] = code
+        else:
+            state["settings"].pop("language", None)
+        pm.save_state(state)
+        # Absichtlich zweisprachig: die Oberfläche läuft bis zum Neustart noch in der alten Sprache.
+        self.say("Gemerkt, wirkt nach einem Neustart. / Saved, takes effect after a restart.")
 
     def _save_key(self) -> None:
         key = self.key_edit.text().strip()
         if not key:
             nx.set_key(None)
             self._update_nexus_card()
-            self.say("Nexus-Key gelöscht.")
+            self.say(t("Nexus-Key gelöscht."))
             return
 
         def job():
@@ -1712,8 +2032,9 @@ class MainWindow(QMainWindow):
 
         def done(u):
             self._asked -= {n for n, m in self._mods.items() if m["nexus"]}  # jetzt gibt's Nexus-Bilder
-            return f"Key passt: {u.get('name')}, Premium: {'ja' if u.get('is_premium') else 'nein'}."
-        self._run("Prüfe Key bei Nexus …", job, done=done)
+            return t("Key passt: {name}, Premium: {prem}.", name=u.get("name"),
+                     prem=t("ja") if u.get("is_premium") else t("nein"))
+        self._run(t("Prüfe Key bei Nexus …"), job, done=done)
 
     def _set_adult(self, on: bool) -> None:
         state = pm.load_state()
@@ -1732,7 +2053,7 @@ class MainWindow(QMainWindow):
             cf.set_key(None)
             br.clear_cache()
             self._update_cf_card()
-            self.say("CurseForge-Key gelöscht.")
+            self.say(t("CurseForge-Key gelöscht."))
             return
 
         def job():
@@ -1745,34 +2066,35 @@ class MainWindow(QMainWindow):
             self._update_cf_card()
             if self._b_source == "curseforge":
                 self._set_source("curseforge")
-            return f"CurseForge-Key passt. Paralives hat dort die ID {gid}. Ab zum Stöbern."
-        self._run("Prüfe Key bei CurseForge …", job, done=done)
+            return t("CurseForge-Key passt. Paralives hat dort die ID {gid}. Ab zum Stöbern.", gid=gid)
+        self._run(t("Prüfe Key bei CurseForge …"), job, done=done)
 
     def _update_cf_card(self) -> None:
         meta = cf._meta()
         if not cf.get_key():
-            self.cf_lbl.setText("Kein Key gesetzt. CurseForge ist aus.")
+            self.cf_lbl.setText(t("Kein Key gesetzt. CurseForge ist aus."))
         elif meta.get("game_id"):
-            self.cf_lbl.setText(f"Key gesetzt und geprüft · Paralives-ID {meta['game_id']}")
+            self.cf_lbl.setText(t("Key gesetzt und geprüft · Paralives-ID {id}", id=meta["game_id"]))
         else:
-            self.cf_lbl.setText("Key gesetzt (noch nicht geprüft)")
+            self.cf_lbl.setText(t("Key gesetzt (noch nicht geprüft)"))
 
     def _update_nexus_card(self) -> None:
         meta = nx._key_meta()
         if nx.get_key():
-            who = f"Angemeldet als {meta.get('user')}" if meta.get("user") else "Key gesetzt (noch nicht geprüft)"
-            prem = " · Premium" if meta.get("is_premium") else " · ohne Premium"
+            who = (t("Angemeldet als {user}", user=meta.get("user")) if meta.get("user")
+                   else t("Key gesetzt (noch nicht geprüft)"))
+            prem = " · Premium" if meta.get("is_premium") else " · " + t("ohne Premium")
             line1 = who + (prem if meta.get("user") else "")
         else:
-            line1 = "Kein Key gesetzt."
+            line1 = t("Kein Key gesetzt.")
         h = nx.nxm_handler()
         ok = h == nx.NXM_DESKTOP
-        line2 = "nxm://-Links: " + ("paramod ✓" if ok else (f"gehen an {h}" if h else "kein Programm eingetragen"))
+        line2 = t("nxm://-Links: ") + ("paramod ✓" if ok else (t("gehen an {h}", h=h) if h else t("kein Programm eingetragen")))
         self.nexus_lbl.setText(f"{line1}\n{line2}")
-        self.btn_nxm.setText("Neu eintragen" if ok else "Als nxm://-Handler eintragen")
+        self.btn_nxm.setText(t("Neu eintragen") if ok else t("Als nxm://-Handler eintragen"))
 
     def _pick_dir(self, edit: QLineEdit) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Ordner wählen", edit.text() or str(Path.home()))
+        d = QFileDialog.getExistingDirectory(self, t("Ordner wählen"), edit.text() or str(Path.home()))
         if d:
             edit.setText(d)
 
@@ -1788,15 +2110,14 @@ class MainWindow(QMainWindow):
         self._update_detect()
         self._asked.clear()
         self.refresh()
-        self.say("Gespeichert.")
+        self.say(t("Gespeichert."))
 
     def _update_detect(self) -> None:
-        libs = "\n".join(f"    {p}" for p in pm.steam_libraries()) or "    (keine gefunden)"
-        self.detect_lbl.setText(f"Erkannt:\n  Mods-Ordner: {pm.find_mods_dir() or '—'}\n"
-                                f"  Spielordner: {pm.find_game_dir() or '—'}\n"
-                                f"  Steam-Bibliotheken:\n{libs}\n"
-                                f"  paramod-Daten: {pm.STATE_DIR}\n"
-                                f"  Bilder-Cache: {pv.CACHE_DIR}")
+        libs = "\n".join(f"    {p}" for p in pm.steam_libraries()) or "    " + t("(keine gefunden)")
+        self.detect_lbl.setText(t("Erkannt:\n  Mods-Ordner: {mods}\n  Spielordner: {game}\n"
+                                  "  Steam-Bibliotheken:\n{libs}\n  paramod-Daten: {data}\n  Bilder-Cache: {cache}",
+                                  mods=pm.find_mods_dir() or "—", game=pm.find_game_dir() or "—", libs=libs,
+                                  data=pm.STATE_DIR, cache=pv.CACHE_DIR))
 
     def _open_game(self) -> None:
         gd = pm.find_game_dir()
@@ -1804,13 +2125,19 @@ class MainWindow(QMainWindow):
             open_path(gd)
 
     # ------------------------------------------------------------------ Hintergrund-Jobs
-    def _progress(self, d: int, t: int) -> None:
-        self.bridge.progress.emit(d, t)  # aus dem Worker-Thread, Qt reicht es sicher weiter
+    def _progress(self, d: int, total: int) -> None:
+        self.bridge.progress.emit(d, total)  # aus dem Worker-Thread, Qt reicht es sicher weiter
 
-    def _on_progress(self, d: int, t: int) -> None:
-        if t:
-            self.progress.setRange(0, t)
+    def _on_progress(self, d: int, total: int) -> None:
+        if total:
+            self.progress.setRange(0, total)
             self.progress.setValue(d)
+        e = self._active_dl
+        if e:
+            e["d"], e["t"] = d, total
+            # Download fertig = jetzt wird entpackt/installiert. Lokale Dateien laden gar nicht erst.
+            e["state"] = "install" if e["local"] or (total and d >= total) else "download"
+            self.dl_list.viewport().update()
 
     def _run(self, msg: str, fn, done=None, on_error=None) -> None:
         if self._busy:
@@ -1828,17 +2155,19 @@ class MainWindow(QMainWindow):
         self._busy = False
         self.progress.hide()
         self._state_mtime = self._mtime()
-        # Nächsten nxm-Link erst nach dem Event-Loop-Durchlauf, damit die Meldung/Box hier zuerst kommt.
-        QTimer.singleShot(0, self._pump_nxm)
+        # Nächsten Download erst nach dem Event-Loop-Durchlauf, damit die Meldung/Box hier zuerst kommt.
+        QTimer.singleShot(0, self._pump_downloads)
         if error is None:
-            self.say(done(result) if done else "Fertig.")
+            self.say(done(result) if done else t("Fertig."))
             self.refresh()
             self._update_nexus_card()
         else:
             self.refresh()
             if not (on_error and on_error(error)):
-                self.say(f"Fehler: {error}")
-                QMessageBox.critical(self, "Hat nicht geklappt", str(error))
+                self.say(t("Fehler: {e}", e=error))
+                QMessageBox.critical(self, t("Hat nicht geklappt"), str(error))
+        self._active_dl = None
+        self._refresh_downloads()
 
     def _mtime(self) -> float:
         try:
@@ -1868,7 +2197,7 @@ class MainWindow(QMainWindow):
                 return  # eine andere GUI ist schon zuständig
             QLocalServer.removeServer(path)  # Leiche von einem Absturz
             if not server.listen(path):
-                self.say(f"nxm-Weiterleitung aus: {server.errorString()}")
+                self.say(t("nxm-Weiterleitung aus: {e}", e=server.errorString()))
                 return
         server.newConnection.connect(self._ipc_accept)
         self._ipc = server
@@ -1887,9 +2216,8 @@ class MainWindow(QMainWindow):
         cmd, _, arg = line.partition(" ")
         ok = True
         if cmd == "nxm" and arg:
-            self._nxm_queue.append(arg.strip())
             self._bring_to_front()
-            self._pump_nxm()
+            self.add_nxm(arg.strip())
         elif cmd == "show":
             self._bring_to_front()
         elif cmd != "ping":
@@ -1905,21 +2233,19 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
-    def _pump_nxm(self) -> None:
-        """Einen nxm-Link nach dem anderen. Kommen mehrere, warten sie brav in der Schlange."""
-        if self._busy or not self._nxm_queue:
-            return
-        url = self._nxm_queue.pop(0)
-        rest = len(self._nxm_queue)
+    def add_nxm(self, url: str) -> None:
+        """nxm-Link vom Browser: ab in die Download-Warteschlange, einer nach dem anderen."""
         try:
             link = nx.parse_nxm(url)
         except pm.ParamodError as e:
             nx.log("Nexus-Link unbrauchbar", str(e), error=True)
-            self.say(f"Fehler: {e}")
-            QMessageBox.critical(self, "Nexus-Link unbrauchbar", str(e))
-            QTimer.singleShot(0, self._pump_nxm)
+            entry = self.enqueue(t("Nexus-Link unbrauchbar"), "Nexus", None)
+            entry.update(state="error", msg=str(e), finished=time.time())
+            self._dl_alert = True
+            self._refresh_downloads()
+            self.say(t("Fehler: {e}", e=e))
             return
-        msg = f"Lade Nexus-Mod {link['mod_id']} …" + (f"  ({rest} weitere warten)" if rest else "")
+
         def job():
             nx.log("Link erhalten", url.split("?")[0])
             try:
@@ -1929,8 +2255,11 @@ class MainWindow(QMainWindow):
                 raise
             nx.log("Mod installiert", name)
             return name
-        self._run(msg, job,
-                  done=lambda name: f"„{name}“ von Nexus installiert. Nächste?")
+
+        def done(name):
+            entry["title"] = name  # statt „Nexus-Mod 123“ jetzt der echte Name
+            return t("„{name}“ von Nexus installiert. Nächste?", name=name)
+        entry = self.enqueue(t("Nexus-Mod {id}", id=link["mod_id"]), "Nexus", job, done=done)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if self._ipc:
@@ -1960,6 +2289,7 @@ def main() -> None:
     app.setDesktopFileName("paramod")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
+    i18n.set_lang(pm.load_state()["settings"].get("language"))
     app.setWindowIcon(QIcon.fromTheme("applications-games"))
     win = MainWindow()
     win.show()

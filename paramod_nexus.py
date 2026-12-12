@@ -31,6 +31,7 @@ import urllib.request
 from pathlib import Path
 
 import paramod as pm
+from paramod_i18n import t
 
 GAME_DOMAIN = "paralives"
 API = "https://api.nexusmods.com/v1"
@@ -53,6 +54,10 @@ rate_limits: dict[str, int] = {}
 
 class NexusError(pm.ParamodError):
     pass
+
+
+class NexusNotFound(NexusError):
+    """404 von Nexus (eigene Klasse, damit niemand am übersetzten Text herumraten muss)."""
 
 
 # --------------------------------------------------------------------------- API-Key
@@ -99,8 +104,7 @@ def is_premium() -> bool:
 def _api(path: str, params: dict | None = None, key: str | None = None):
     key = key or get_key()
     if not key:
-        raise NexusError("Kein Nexus-API-Key. In paramod unter „Einstellungen“ eintragen "
-                         f"(kostenlos, ohne Premium): {KEY_PAGE}")
+        raise NexusError(t("Kein Nexus-API-Key. In paramod unter „Einstellungen“ eintragen (kostenlos, ohne Premium): {KEY_PAGE}", KEY_PAGE=KEY_PAGE))
     url = f"{API}/{path.lstrip('/')}"
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -120,18 +124,16 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
         except Exception:  # noqa: BLE001
             pass
         if e.code == 401:
-            raise NexusError("Nexus sagt: API-Key ungültig. Neu kopieren, Leerzeichen sind keine Deko.") from e
+            raise NexusError(t("Nexus sagt: API-Key ungültig. Neu kopieren, Leerzeichen sind keine Deko.")) from e
         if e.code == 403:
-            raise NexusError("Nexus verweigert den Download. Ohne Premium geht das nur über den "
-                             "Knopf „Vortex“, und der Link gilt nur kurz. "
-                             f"Nochmal klicken. {msg}".strip()) from e
+            raise NexusError(t("Nexus verweigert den Download. Ohne Premium geht das nur über den Knopf „Vortex“, und der Link gilt nur kurz. Nochmal klicken. {msg}", msg=msg).strip()) from e
         if e.code == 404:
-            raise NexusError(f"Bei Nexus nicht gefunden ({path}). {msg}".strip()) from e
+            raise NexusNotFound(t("Bei Nexus nicht gefunden ({path}). {msg}", path=path, msg=msg).strip()) from e
         if e.code == 429:
-            raise NexusError("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit.") from e
-        raise NexusError(f"Nexus-API-Fehler {e.code}: {msg or e.reason}") from e
+            raise NexusError(t("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit.")) from e
+        raise NexusError(t("Nexus-API-Fehler {code}: {x0}", code=e.code, x0=msg or e.reason)) from e
     except urllib.error.URLError as e:
-        raise NexusError(f"Nexus nicht erreichbar: {e.reason}") from e
+        raise NexusError(t("Nexus nicht erreichbar: {reason}", reason=e.reason)) from e
 
 
 def validate_key(key: str | None = None) -> dict:
@@ -168,10 +170,8 @@ def md5_lookup(path: Path) -> dict | None:
             h.update(chunk)
     try:
         hits = _api(f"games/{GAME_DOMAIN}/mods/md5_search/{h.hexdigest()}.json")
-    except NexusError as e:
-        if "nicht gefunden" in str(e):
-            return None
-        raise
+    except NexusNotFound:
+        return None
     return hits[0] if hits else None
 
 
@@ -185,15 +185,14 @@ def mod_page(mod_id: int, file_id: int | None = None) -> str:
 def parse_nxm(url: str) -> dict:
     m = NXM_RE.match(url.strip())
     if not m:
-        raise NexusError(f"Das ist kein nxm-Link, den ich verstehe: {url}")
+        raise NexusError(t("Das ist kein nxm-Link, den ich verstehe: {url}", url=url))
     if m["game"].lower() != GAME_DOMAIN:
-        raise NexusError(f"Der Link ist für „{m['game']}“, nicht für Paralives. "
-                         "Falscher Mod Manager, falsches Spiel, falscher Tag.")
+        raise NexusError(t("Der Link ist für „{x0}“, nicht für Paralives. Falscher Mod Manager, falsches Spiel, falscher Tag.", x0=m['game']))
     q = urllib.parse.parse_qs(m["q"] or "")
     one = lambda k: (q.get(k) or [None])[0]  # noqa: E731
     expires = one("expires")
     if expires and expires.isdigit() and int(expires) < time.time():
-        raise NexusError("Der nxm-Link ist abgelaufen. Auf Nexus nochmal „Vortex“ klicken.")
+        raise NexusError(t("Der nxm-Link ist abgelaufen. Auf Nexus nochmal „Vortex“ klicken."))
     return {"mod_id": int(m["mod"]), "file_id": int(m["file"]), "key": one("key"),
             "expires": expires, "user_id": one("user_id")}
 
@@ -205,9 +204,9 @@ def parse_mod_ref(ref: str) -> int:
         return int(ref)
     m = MOD_URL_RE.search(ref)
     if not m:
-        raise NexusError(f"Weder Mod-ID noch Nexus-Link: {ref}")
+        raise NexusError(t("Weder Mod-ID noch Nexus-Link: {ref}", ref=ref))
     if m["game"].lower() != GAME_DOMAIN:
-        raise NexusError(f"Das ist eine Mod für „{m['game']}“, nicht für Paralives.")
+        raise NexusError(t("Das ist eine Mod für „{x0}“, nicht für Paralives.", x0=m['game']))
     return int(m["mod"])
 
 
@@ -280,7 +279,7 @@ def install_file(mod_id: int, file_id: int, nxm_key: str | None = None, expires:
         title = None
     links = download_links(mod_id, file_id, nxm_key, expires)
     if not links:
-        raise NexusError("Nexus hat keinen Download-Link geliefert. Sehr hilfreich.")
+        raise NexusError(t("Nexus hat keinen Download-Link geliefert. Sehr hilfreich."))
     archive = pm.download(links[0]["URI"], progress=progress,
                           filename=entry.get("file_name") or f"nexus-{mod_id}-{file_id}.zip")
 
@@ -325,7 +324,7 @@ def link_mod(name: str, ref: str) -> dict:
     """Bestehende Mod von Hand mit einer Nexus-Mod verknüpfen. Datei/Version unbekannt,
     deshalb meldet die erste Prüfung im Zweifel „Update verfügbar“ – lieber einmal zu oft."""
     if name not in {m["name"] for m in pm.list_mods()}:
-        raise NexusError(f"Keine Mod namens „{name}“.")
+        raise NexusError(t("Keine Mod namens „{name}“.", name=name))
     mod_id = parse_mod_ref(ref)
     info = mod_info(mod_id)
     _set_nexus(name, mod_id=mod_id, file_id=None, title=info.get("name"), latest=None,
@@ -396,7 +395,7 @@ def update_mod(name: str, progress=None) -> str | None:
     „Vortex“ klicken, den Rest erledigt der nxm-Handler."""
     nx = nexus_mods().get(name)
     if not nx:
-        raise NexusError(f"„{name}“ ist nicht mit Nexus verknüpft.")
+        raise NexusError(t("„{name}“ ist nicht mit Nexus verknüpft.", name=name))
     latest = nx.get("latest") or {}
     if is_premium() and latest.get("file_id"):
         with _Lock():
@@ -446,8 +445,7 @@ def register_nxm_handler() -> Path:
         f"Exec={exec_line}\nIcon=applications-games\nTerminal=false\nNoDisplay=true\n"
         "MimeType=x-scheme-handler/nxm;\n")
     if not shutil.which("xdg-mime"):
-        raise NexusError(f"{desktop} angelegt, aber xdg-mime fehlt (Paket xdg-utils). "
-                         "Ohne das weiß dein Browser nichts davon.")
+        raise NexusError(t("{desktop} angelegt, aber xdg-mime fehlt (Paket xdg-utils). Ohne das weiß dein Browser nichts davon.", desktop=desktop))
     subprocess.run(["xdg-mime", "default", NXM_DESKTOP, "x-scheme-handler/nxm"], check=False, timeout=10)
     if shutil.which("update-desktop-database"):
         subprocess.run(["update-desktop-database", str(apps)], check=False, timeout=30,

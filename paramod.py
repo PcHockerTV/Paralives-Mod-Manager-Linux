@@ -32,7 +32,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.5.3"
+from paramod_i18n import t
+
+__version__ = "0.6.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -111,6 +113,16 @@ LOADERS = {
 
 class ParamodError(Exception):
     """Fehler, die dem Nutzer angezeigt werden (CLI: Meldung, GUI: Dialog)."""
+
+
+class AlreadyExists(ParamodError):
+    """Mod ist schon installiert; mit force=True wird überschrieben. Eigene Klasse, damit die GUIs
+    nicht am (übersetzten) Meldungstext erkennen müssen, dass sie fragen dürfen."""
+
+
+# CLI --sort (sprachneutral) → Anzeigename in paramod_browse.SORTS. Alte deutsche Werte gehen weiter.
+SORT_ALIASES = {"popular": "Beliebt", "downloads": "Downloads", "new": "Neu", "updated": "Zuletzt aktualisiert",
+                "name": "Name", "beliebt": "Beliebt", "neu": "Neu", "aktualisiert": "Zuletzt aktualisiert"}
 
 
 # --------------------------------------------------------------------------- Pfade
@@ -229,8 +241,7 @@ def workshop_titles(ids: list[str], refresh: bool = False) -> dict[str, str]:
 def ensure_mods_dir(mods_dir: str | Path | None = None) -> Path:
     d = Path(mods_dir).expanduser() if mods_dir else find_mods_dir()
     if d is None:
-        raise ParamodError("Paralives-Prefix nicht gefunden. Spiel einmal starten oder den "
-                           "Mods-Ordner manuell setzen (--mods-dir / PARAMOD_MODS_DIR).")
+        raise ParamodError(t("Paralives-Prefix nicht gefunden. Spiel einmal starten oder den Mods-Ordner manuell setzen (--mods-dir / PARAMOD_MODS_DIR)."))
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -238,8 +249,7 @@ def ensure_mods_dir(mods_dir: str | Path | None = None) -> Path:
 def ensure_game_dir(game_dir: str | Path | None = None) -> Path:
     d = Path(game_dir).expanduser() if game_dir else find_game_dir()
     if d is None or not d.is_dir():
-        raise ParamodError("Paralives-Spielordner nicht gefunden. Ist das Spiel installiert? "
-                           "Sonst manuell setzen (--game-dir / PARAMOD_GAME_DIR).")
+        raise ParamodError(t("Paralives-Spielordner nicht gefunden. Ist das Spiel installiert? Sonst manuell setzen (--game-dir / PARAMOD_GAME_DIR)."))
     return d
 
 
@@ -269,7 +279,7 @@ def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
     for member in zf.infolist():
         target = (dest / member.filename).resolve()
         if dest != target and dest not in target.parents:
-            raise ParamodError(f"Böses Zip, Pfad außerhalb: {member.filename}")
+            raise ParamodError(t("Böses Zip, Pfad außerhalb: {filename}", filename=member.filename))
     zf.extractall(dest)
 
 
@@ -365,7 +375,7 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
     auto_deps: fehlt BepInEx für einen Script-Mod, wird es automatisch mitinstalliert."""
     src = Path(source).expanduser()
     if not src.exists():
-        raise ParamodError(f"{src} existiert nicht. Tippfehler sind auch eine Art von Mod.")
+        raise ParamodError(t("{src} existiert nicht. Tippfehler sind auch eine Art von Mod.", src=src))
     state = load_state()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -391,7 +401,7 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
             gd = ensure_game_dir(game_dir)
             if name in state["mods"]:
                 if not force:
-                    raise ParamodError(f"'{name}' gibt's schon. Überschreiben erzwingen (--force).")
+                    raise AlreadyExists(t("'{name}' gibt's schon. Überschreiben erzwingen (--force).", name=name))
                 _remove(name, state, mods_dir=mods_dir, game_dir=gd)  # alte Version samt Altlasten weg
                 save_state(state)
             # Manche Archive bringen BepInEx-Teil UND normale Paralives-Mods (*.mod/*.paralives) mit.
@@ -403,8 +413,7 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
                 clash = [e for e in mod_entries if (md / e).exists() or (DISABLED_DIR / e).exists()
                          or is_game_data(e)]
                 if clash:
-                    raise ParamodError(f"{', '.join(clash)} liegt schon im Mods-Ordner. "
-                                       "Ich überschreibe nichts, was mir nicht gehört.")
+                    raise ParamodError(t("{x0} liegt schon im Mods-Ordner. Ich überschreibe nichts, was mir nicht gehört.", x0=', '.join(clash)))
                 for e in mod_entries:
                     (shutil.copytree if (payload / e).is_dir() else shutil.copy2)(payload / e, md / e)
             files = _merge_into(payload, gd, skip=set(mod_entries))
@@ -419,8 +428,7 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
         if kind == "plugin":
             base = _plugins_dir(ensure_game_dir(game_dir))
             if not base.parent.is_dir():
-                raise ParamodError("Das ist ein Script-Mod (BepInEx-Plugin), aber BepInEx ist nicht "
-                                   "installiert. Erst BepInEx installieren (oder auto_deps an).")
+                raise ParamodError(t("Das ist ein Script-Mod (BepInEx-Plugin), aber BepInEx ist nicht installiert. Erst BepInEx installieren (oder auto_deps an)."))
             base.mkdir(exist_ok=True)
         else:
             base = ensure_mods_dir(mods_dir)
@@ -430,11 +438,10 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
         disabled = DISABLED_PLUGINS_DIR if kind == "plugin" else DISABLED_DIR
         if kind == "mod" and is_game_data(name) and (base / name).exists() \
                 and not (state["mods"].get(name) or {}).get("source"):
-            raise ParamodError(f"'{name}' heißt wie ein Spielordner von Paralives. "
-                               "Den überschreibe ich nicht, auch nicht mit --force.")
+            raise ParamodError(t("'{name}' heißt wie ein Spielordner von Paralives. Den überschreibe ich nicht, auch nicht mit --force.", name=name))
         if name in state["mods"] or (base / name).exists() or (disabled / name).exists():
             if not force:
-                raise ParamodError(f"'{name}' gibt's schon. Überschreiben erzwingen (--force).")
+                raise AlreadyExists(t("'{name}' gibt's schon. Überschreiben erzwingen (--force).", name=name))
             _remove(name, state, mods_dir=base if kind == "mod" else None, game_dir=game_dir)
             _remove_path(base / name)
             _remove_path(disabled / name)
@@ -516,7 +523,7 @@ def _set_framework_enabled(name: str, meta: dict, state: dict, enabled: bool,
     entries = meta.get("mod_entries", [])
     md = (mods_dir or find_mods_dir()) if entries else None
     if entries and md is None:
-        raise ParamodError("Mods-Ordner nicht gefunden.")
+        raise ParamodError(t("Mods-Ordner nicht gefunden."))
     moves = [(gd / f, park / "game" / f) for f in files]
     moves += [(md / e, park / "mods" / e) for e in entries]
     if enabled:
@@ -524,7 +531,7 @@ def _set_framework_enabled(name: str, meta: dict, state: dict, enabled: bool,
     moves = [(a, b) for a, b in moves if a.exists() or a.is_symlink()]
     clash = [str(b) for a, b in moves if b.exists() or b.is_symlink()]
     if clash:
-        raise ParamodError(f"'{clash[0]}' existiert schon. Ich überschreibe nichts ungefragt.")
+        raise ParamodError(t("'{x0}' existiert schon. Ich überschreibe nichts ungefragt.", x0=clash[0]))
     for a, b in moves:
         b.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(a), str(b))
@@ -538,28 +545,28 @@ def _set_framework_enabled(name: str, meta: dict, state: dict, enabled: bool,
 def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
                 game_dir: Path | None = None, kind: str | None = None) -> None:
     if name.startswith("workshop:"):
-        raise ParamodError(WORKSHOP_HINT)
+        raise ParamodError(t(WORKSHOP_HINT))
     state = load_state()
     meta = state["mods"].get(name)
     kind = _kind_of(name, meta, kind, game_dir)
     if not enabled and is_game_data(name) and not (meta or {}).get("source"):
-        raise ParamodError(GAME_DATA_HINT)
+        raise ParamodError(t(GAME_DATA_HINT))
     if kind == "framework":
         if not meta:
-            raise ParamodError(f"'{name}' kenne ich nicht.")
+            raise ParamodError(t("'{name}' kenne ich nicht.", name=name))
         if meta.get("enabled", True) == enabled:
-            raise ParamodError(f"'{name}' ist schon {'an' if enabled else 'aus'}.")
+            raise ParamodError(t("'{name}' ist schon {x0}.", name=name, x0=t('an') if enabled else t('aus')))
         _set_framework_enabled(name, meta, state, enabled, mods_dir, game_dir)
         save_state(state)
         return
     active, parked = _locations(name, kind, mods_dir, game_dir)
     if active is None:
-        raise ParamodError("Ziel-Ordner nicht gefunden.")
+        raise ParamodError(t("Ziel-Ordner nicht gefunden."))
     src, dst = (parked, active) if enabled else (active, parked)
     if not src.exists():
-        raise ParamodError(f"'{name}' ist schon {'an' if enabled else 'aus'} (oder existiert nicht).")
+        raise ParamodError(t("'{name}' ist schon {x0} (oder existiert nicht).", name=name, x0=t('an') if enabled else t('aus')))
     if dst.exists():
-        raise ParamodError(f"'{dst}' existiert schon. Ich überschreibe nichts ungefragt.")
+        raise ParamodError(t("'{dst}' existiert schon. Ich überschreibe nichts ungefragt.", dst=dst))
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
     state["mods"].setdefault(name, {"kind": kind, "source": None})["enabled"] = enabled
@@ -574,8 +581,7 @@ def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path
         if meta.get("enabled", True):
             gd = game_dir or find_game_dir()
             if meta.get("files") and not gd:
-                raise ParamodError("Spielordner nicht gefunden – ohne den kann ich die Plugin-Dateien "
-                                   "nicht löschen. Mit --game-dir angeben.")
+                raise ParamodError(t("Spielordner nicht gefunden – ohne den kann ich die Plugin-Dateien nicht löschen. Mit --game-dir angeben."))
             shared = _claimed_by_others(state, name)
             if gd:
                 _remove_files(gd, [f for f in meta.get("files", []) if f not in shared], keep=KEEP_DIRS)
@@ -596,10 +602,10 @@ def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = 
     """Mod löschen – egal ob sie im Mods-Ordner, in BepInEx/plugins oder verteilt im Spielordner liegt.
     kind: Art laut list_mods(); hilft bei Mods, die paramod nicht selbst installiert hat."""
     if name.startswith("workshop:"):
-        raise ParamodError(WORKSHOP_HINT)
+        raise ParamodError(t(WORKSHOP_HINT))
     state = load_state()
     if is_game_data(name) and not (state["mods"].get(name) or {}).get("source"):
-        raise ParamodError(GAME_DATA_HINT)
+        raise ParamodError(t(GAME_DATA_HINT))
     _remove(name, state, mods_dir, game_dir, kind)
     save_state(state)
 
@@ -695,7 +701,7 @@ def install_loader_zip(key: str, archive: Path, game_dir: Path | None = None,
     """Loader-Zip in den Spielordner mergen und die geschriebenen Dateien merken."""
     gd = ensure_game_dir(game_dir)
     if not zipfile.is_zipfile(archive):
-        raise ParamodError(f"{archive} ist kein Zip.")
+        raise ParamodError(t("{archive} ist kein Zip.", archive=archive))
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(archive) as zf:
             _safe_extract(zf, Path(tmp))
@@ -763,7 +769,7 @@ def uninstall_loader(key: str, game_dir: Path | None = None) -> None:
     state = load_state()
     meta = state["loaders"].pop(key, None)
     if not meta:
-        raise ParamodError(f"{key} wurde nicht über paramod installiert. Ich lösche nichts auf Verdacht.")
+        raise ParamodError(t("{key} wurde nicht über paramod installiert. Ich lösche nichts auf Verdacht.", key=key))
     _remove_files(gd, meta.get("files", []))
     save_state(state)
 
@@ -809,7 +815,7 @@ def open_url(url: str) -> None:
     try:
         subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
-        print(f"Bitte selbst öffnen: {url}")
+        print(t("Bitte selbst öffnen: {url}", url=url))
 
 
 # --------------------------------------------------------------------------- Draht zur laufenden GUI
@@ -848,7 +854,7 @@ def _nexus():
     try:
         import paramod_nexus
     except ImportError as e:  # Datei fehlt neben paramod.py
-        raise ParamodError(f"Nexus-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+        raise ParamodError(t("Nexus-Modul fehlt ({e}). install.sh nochmal laufen lassen.", e=e))
     return paramod_nexus
 
 
@@ -860,78 +866,78 @@ def _cli_progress(done: int, total: int) -> None:
 
 
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="paramod", description="Paralives Mod Manager (Linux/Proton)")
-    ap.add_argument("--mods-dir", help="Mods-Ordner manuell setzen (überschreibt Auto-Erkennung)")
-    ap.add_argument("--game-dir", help="Spielordner manuell setzen (für BepInEx/Script-Mods)")
+    ap = argparse.ArgumentParser(prog="paramod", description=t("Paralives Mod Manager (Linux/Proton)"))
+    ap.add_argument("--mods-dir", help=t("Mods-Ordner manuell setzen (überschreibt Auto-Erkennung)"))
+    ap.add_argument("--game-dir", help=t("Spielordner manuell setzen (für BepInEx/Script-Mods)"))
     ap.add_argument("--version", action="version", version=f"paramod {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("install", help="Mod aus .zip, Ordner, .paralives oder .dll installieren")
+    p = sub.add_parser("install", help=t("Mod aus .zip, Ordner, .paralives oder .dll installieren"))
     p.add_argument("source")
-    p.add_argument("--name", help="Ordnername im Ziel")
+    p.add_argument("--name", help=t("Ordnername im Ziel"))
     p.add_argument("--mod-version", dest="mod_version")
-    p.add_argument("--update-url", help="Für spätere Auto-Updates (noch ohne Funktion)")
+    p.add_argument("--update-url", help=t("Für spätere Auto-Updates (noch ohne Funktion)"))
     p.add_argument("--force", action="store_true")
-    p.add_argument("--keep-name", action="store_true", help="Kein .mod an Ordnernamen anhängen")
-    p.add_argument("--kind", choices=["mod", "plugin", "framework"], help="Erkennung überstimmen")
-    p.add_argument("--no-deps", action="store_true", help="BepInEx nicht automatisch mitinstallieren")
+    p.add_argument("--keep-name", action="store_true", help=t("Kein .mod an Ordnernamen anhängen"))
+    p.add_argument("--kind", choices=["mod", "plugin", "framework"], help=t("Erkennung überstimmen"))
+    p.add_argument("--no-deps", action="store_true", help=t("BepInEx nicht automatisch mitinstallieren"))
 
-    for cmd, h in (("enable", "Mod(s) aktivieren"), ("disable", "Mod(s) deaktivieren"),
-                   ("remove", "Mod(s) löschen")):
+    for cmd, h in (("enable", t("Mod(s) aktivieren")), ("disable", t("Mod(s) deaktivieren")),
+                   ("remove", t("Mod(s) löschen"))):
         sub.add_parser(cmd, help=h).add_argument("names", nargs="+")
 
-    sub.add_parser("list", help="Mods anzeigen")
-    sub.add_parser("nxm", help="nxm://-Link von Nexus verarbeiten (ruft der Browser auf)"
+    sub.add_parser("list", help=t("Mods anzeigen"))
+    sub.add_parser("nxm", help=t("nxm://-Link von Nexus verarbeiten (ruft der Browser auf)")
                    ).add_argument("url")
 
-    np_ = sub.add_parser("nexus", help="Nexus Mods: API-Key, Updates, Verknüpfungen")
+    np_ = sub.add_parser("nexus", help=t("Nexus Mods: API-Key, Updates, Verknüpfungen"))
     nsub = np_.add_subparsers(dest="ncmd", required=True)
-    nk = nsub.add_parser("key", help="API-Key setzen/prüfen (ohne Argument: Status)")
+    nk = nsub.add_parser("key", help=t("API-Key setzen/prüfen (ohne Argument: Status)"))
     nk.add_argument("key", nargs="?")
-    nk.add_argument("--remove", action="store_true", help="gespeicherten Key löschen")
-    nsub.add_parser("check", help="Nach Updates suchen").add_argument(
-        "--all", action="store_true", help="jede Mod einzeln fragen statt updated.json")
-    nl = nsub.add_parser("link", help="Mod mit Nexus-Seite verknüpfen")
+    nk.add_argument("--remove", action="store_true", help=t("gespeicherten Key löschen"))
+    nsub.add_parser("check", help=t("Nach Updates suchen")).add_argument(
+        "--all", action="store_true", help=t("jede Mod einzeln fragen statt updated.json"))
+    nl = nsub.add_parser("link", help=t("Mod mit Nexus-Seite verknüpfen"))
     nl.add_argument("name")
-    nl.add_argument("ref", help="Mod-ID oder https://www.nexusmods.com/paralives/mods/<ID>")
-    nsub.add_parser("identify", help="Mods per MD5 der Original-Zip bei Nexus erkennen"
-                    ).add_argument("names", nargs="*", help="leer = alle unverknüpften")
-    nsub.add_parser("update", help="Update holen (ohne Premium: öffnet die Dateiseite)"
+    nl.add_argument("ref", help=t("Mod-ID oder https://www.nexusmods.com/paralives/mods/<ID>"))
+    nsub.add_parser("identify", help=t("Mods per MD5 der Original-Zip bei Nexus erkennen")
+                    ).add_argument("names", nargs="*", help=t("leer = alle unverknüpften"))
+    nsub.add_parser("update", help=t("Update holen (ohne Premium: öffnet die Dateiseite)")
                     ).add_argument("name")
-    nsub.add_parser("register", help="paramod als nxm://-Handler eintragen")
+    nsub.add_parser("register", help=t("paramod als nxm://-Handler eintragen"))
 
-    sp = sub.add_parser("search", help="Mods auf Nexus/CurseForge suchen")
+    sp = sub.add_parser("search", help=t("Mods auf Nexus/CurseForge suchen"))
     sp.add_argument("term", nargs="*")
     sp.add_argument("--source", choices=["nexus", "curseforge"], default="nexus")
-    sp.add_argument("--sort", default="Beliebt",
-                    choices=["Beliebt", "Downloads", "Neu", "Zuletzt aktualisiert", "Name"])
+    sp.add_argument("--sort", default="popular", type=str.lower, choices=list(SORT_ALIASES),
+                    help="popular, downloads, new, updated, name")
     sp.add_argument("--page", type=int, default=1)
 
-    cp = sub.add_parser("curseforge", help="CurseForge: API-Key, Installieren, Updates")
+    cp = sub.add_parser("curseforge", help=t("CurseForge: API-Key, Installieren, Updates"))
     csub = cp.add_subparsers(dest="ccmd", required=True)
-    ck = csub.add_parser("key", help="API-Key setzen/prüfen (ohne Argument: Status)")
+    ck = csub.add_parser("key", help=t("API-Key setzen/prüfen (ohne Argument: Status)"))
     ck.add_argument("key", nargs="?")
     ck.add_argument("--remove", action="store_true")
-    csub.add_parser("install", help="Mod per CurseForge-ID installieren").add_argument("mod_id", type=int)
-    csub.add_parser("check", help="Updates suchen")
-    csub.add_parser("update", help="Update holen").add_argument("name")
+    csub.add_parser("install", help=t("Mod per CurseForge-ID installieren")).add_argument("mod_id", type=int)
+    csub.add_parser("check", help=t("Updates suchen"))
+    csub.add_parser("update", help=t("Update holen")).add_argument("name")
 
-    wp = sub.add_parser("workshop", help="Steam-Workshop-Abos anzeigen/öffnen")
+    wp = sub.add_parser("workshop", help=t("Steam-Workshop-Abos anzeigen/öffnen"))
     wsub = wp.add_subparsers(dest="wcmd", required=True)
     wsub.add_parser("list")
-    for cmd, h in (("open", "Workshop-Seite im Steam-Client öffnen"),
-                   ("unsubscribe", "Workshop-Seite öffnen, dort „Abonniert“ anklicken = kündigen")):
+    for cmd, h in (("open", t("Workshop-Seite im Steam-Client öffnen")),
+                   ("unsubscribe", t("Workshop-Seite öffnen, dort „Abonniert“ anklicken = kündigen"))):
         wsub.add_parser(cmd, help=h).add_argument("id")
-    sub.add_parser("where", help="Erkannte Pfade anzeigen")
-    gp = sub.add_parser("gui", help="Grafische Oberfläche starten")
-    gp.add_argument("--tk", action="store_true", help="schlichte Tkinter-Oberfläche statt Qt erzwingen")
+    sub.add_parser("where", help=t("Erkannte Pfade anzeigen"))
+    gp = sub.add_parser("gui", help=t("Grafische Oberfläche starten"))
+    gp.add_argument("--tk", action="store_true", help=t("schlichte Tkinter-Oberfläche statt Qt erzwingen"))
 
-    lp = sub.add_parser("loader", help="BepInEx & Abhängigkeiten verwalten")
+    lp = sub.add_parser("loader", help=t("BepInEx & Abhängigkeiten verwalten"))
     lsub = lp.add_subparsers(dest="lcmd", required=True)
     lsub.add_parser("status")
-    li = lsub.add_parser("install", help="Von GitHub laden ('all' = alles Empfohlene)")
+    li = lsub.add_parser("install", help=t("Von GitHub laden ('all' = alles Empfohlene)"))
     li.add_argument("key", choices=list(LOADERS) + ["all"])
-    li.add_argument("--zip", help="Loader aus lokaler Zip-Datei installieren")
+    li.add_argument("--zip", help=t("Loader aus lokaler Zip-Datei installieren"))
     lsub.add_parser("uninstall").add_argument("key", choices=list(LOADERS))
 
     args = ap.parse_args(argv)
@@ -940,42 +946,42 @@ def main(argv=None) -> None:
     try:
         _run(args, md, gd)
     except ParamodError as e:
-        sys.exit(f"Fehler: {e}")
+        sys.exit(t("Fehler: {e}", e=e))
 
 
 def _run(args, md, gd) -> None:
     if args.cmd == "install":
         name = install_mod(args.source, md, gd, args.name, args.mod_version, args.update_url,
                            args.force, args.keep_name, args.kind, auto_deps=not args.no_deps)
-        print(f"Installiert: {name}")
+        print(t("Installiert: {name}", name=name))
         nx = _nexus()
         if nx.get_key() and Path(args.source).expanduser().is_file():
             try:
                 hit = nx.identify(name)
                 if hit:
-                    print(f"Bei Nexus erkannt: {hit['mod'].get('name')} – Updates werden geprüft.")
+                    print(t("Bei Nexus erkannt: {x0} – Updates werden geprüft.", x0=hit['mod'].get('name')))
             except ParamodError as e:
-                print(f"(Nexus-Erkennung übersprungen: {e})")
+                print(t("(Nexus-Erkennung übersprungen: {e})", e=e))
     elif args.cmd in ("enable", "disable"):
         for n in args.names:
             try:
                 set_enabled(n, args.cmd == "enable", md, gd)
-                print(f"{'Aktiviert' if args.cmd == 'enable' else 'Deaktiviert'}: {n}")
+                print(t("Aktiviert: {n}", n=n) if args.cmd == "enable" else t("Deaktiviert: {n}", n=n))
             except ParamodError as e:
                 print(e)
     elif args.cmd == "remove":
         for n in args.names:
             try:
                 remove_mod(n, md, gd)
-                print(f"Entfernt: {n}")
+                print(t("Entfernt: {n}", n=n))
             except ParamodError as e:
                 print(e)
     elif args.cmd == "list":
         mods = list_mods(md, gd)
         if not mods:
-            print("Keine Mods. Ein Spiel, so rein wie dein Browserverlauf. Vermutlich.")
+            print(t("Keine Mods. Ein Spiel, so rein wie dein Browserverlauf. Vermutlich."))
         for m in mods:
-            status = "AN " if m["enabled"] else "AUS"
+            status = t("AN ") if m["enabled"] else t("AUS")
             if m["workshop"]:
                 status = "WS "
             ver = f"  v{m['version']}" if m["version"] else ""
@@ -985,33 +991,30 @@ def _run(args, md, gd) -> None:
             if m["nexus"]:
                 tag += f"  [Nexus {m['nexus']['mod_id']}]"
                 if m["nexus"].get("latest"):
-                    tag += f"  UPDATE: {m['nexus']['latest'].get('version') or 'neue Datei'}"
+                    tag += t("  UPDATE: {x0}", x0=m['nexus']['latest'].get('version') or t('neue Datei'))
             print(f"[{status}] {m['name']}  <{m['kind']}>{ver}{tag}")
     elif args.cmd == "where":
-        print("Steam-Bibliotheken:")
+        print(t("Steam-Bibliotheken:"))
         for lib in steam_libraries():
             print(f"  {lib}")
-        print(f"Mods-Ordner:  {md or find_mods_dir() or '(nicht gefunden)'}")
-        print(f"Spielordner:  {gd or find_game_dir() or '(nicht gefunden)'}")
-        print(f"Deaktiviert:  {DISABLED_DIR}")
-        print(f"State-Datei:  {STATE_FILE}")
+        print(t("Mods-Ordner:  {x0}", x0=md or find_mods_dir() or t('(nicht gefunden)')))
+        print(t("Spielordner:  {x0}", x0=gd or find_game_dir() or t('(nicht gefunden)')))
+        print(t("Deaktiviert:  {DISABLED_DIR}", DISABLED_DIR=DISABLED_DIR))
+        print(t("State-Datei:  {STATE_FILE}", STATE_FILE=STATE_FILE))
     elif args.cmd == "gui":
         # Erst die Qt-Oberfläche (Glas-Look, Vorschaubilder). Ohne PySide6 die alte Tkinter-GUI.
         if not args.tk and os.environ.get("PARAMOD_GUI", "").lower() != "tk":
             try:
                 import paramod_qt
             except ImportError as e:
-                print(f"Hinweis: Qt-Oberfläche nicht verfügbar ({e}). Nehme die schlichte Tkinter-GUI.\n"
-                      "  Für den Glas-Look: ./install.sh erneut ausführen oder PySide6 installieren "
-                      "(python3-pyside6 bzw. pyside6).", file=sys.stderr)
+                print(t("Hinweis: Qt-Oberfläche nicht verfügbar ({e}). Nehme die schlichte Tkinter-GUI.\n  Für den Glas-Look: ./install.sh erneut ausführen oder PySide6 installieren (python3-pyside6 bzw. pyside6).", e=e), file=sys.stderr)
             else:
                 paramod_qt.main()
                 return
         try:
             import paramod_gui
         except ImportError as e:
-            raise ParamodError(f"GUI geht nicht ({e}). Weder PySide6 noch Tkinter da: "
-                               "python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).")
+            raise ParamodError(t("GUI geht nicht ({e}). Weder PySide6 noch Tkinter da: python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).", e=e))
         paramod_gui.main()
     elif args.cmd == "nxm":
         # Läuft die GUI schon, macht sie das (mit Fortschritt, Warteschlange, Fehlern im Fenster).
@@ -1019,12 +1022,12 @@ def _run(args, md, gd) -> None:
         if send_to_gui(f"nxm {args.url.strip()}"):
             return
         nx = _nexus()
-        nx.log("Link erhalten (ohne GUI)", args.url.strip().split("?")[0])
+        nx.log(t("Link erhalten (ohne GUI)"), args.url.strip().split("?")[0])
         try:
             name = nx.handle_nxm(args.url)
-            nx.notify("Mod installiert", f"{name} ist drin. Gern geschehen.")
+            nx.notify(t("Mod installiert"), t("{name} ist drin. Gern geschehen.", name=name))
         except Exception as e:  # auch urllib-/OS-Fehler, nicht nur unsere eigenen
-            nx.notify("Nexus-Download fehlgeschlagen",
+            nx.notify(t("Nexus-Download fehlgeschlagen"),
                       str(e) if isinstance(e, ParamodError) else f"{type(e).__name__}: {e}", error=True)
             raise
     elif args.cmd == "nexus":
@@ -1038,43 +1041,41 @@ def _run(args, md, gd) -> None:
         if args.wcmd == "list":
             titles = workshop_titles([i.name for i in items])
             if not items:
-                print("Keine Workshop-Abos gefunden.")
+                print(t("Keine Workshop-Abos gefunden."))
             for i in items:
                 print(f"{i.name}  {titles.get(i.name, '(Titel unbekannt)')}\n    {i}")
-            print("\nAn/Aus: im Spiel unter Hauptmenü → Mods. Kündigen: paramod workshop unsubscribe <ID>")
+            print(t("\nAn/Aus: im Spiel unter Hauptmenü → Mods. Kündigen: paramod workshop unsubscribe <ID>"))
         else:
             if not args.id.isdigit():
-                raise ParamodError("Workshop-IDs sind Zahlen. Siehe 'paramod workshop list'.")
+                raise ParamodError(t("Workshop-IDs sind Zahlen. Siehe 'paramod workshop list'."))
             open_url(workshop_page(args.id))
             if args.wcmd == "unsubscribe":
-                print("Steam öffnet die Workshop-Seite. Dort auf „Abonniert“ klicken, dann löscht Steam die "
-                      "Mod selbst. Alternativ im Spiel: Hauptmenü → Mods → Mülleimer.")
+                print(t("Steam öffnet die Workshop-Seite. Dort auf „Abonniert“ klicken, dann löscht Steam die Mod selbst. Alternativ im Spiel: Hauptmenü → Mods → Mülleimer."))
     elif args.cmd == "loader":
         if args.lcmd == "status":
             for l in loader_status(gd):
                 v = f" v{l['version']}" if l["version"] else ""
-                print(f"{l['title']}: {'installiert' + v if l['installed'] else 'nicht installiert'}")
+                print(f"{l['title']}: " + (t("installiert") + v if l["installed"] else t("nicht installiert")))
             lo = launch_option_set()
-            print("Steam-Startoption: " + {True: "gesetzt", False: "FEHLT",
-                                           None: "unbekannt"}[lo])
+            print(t("Steam-Startoption: ") + t({True: "gesetzt", False: "FEHLT", None: "unbekannt"}[lo]))
             if lo is not True:
-                print(f"  In Steam → Paralives → Eigenschaften → Startoptionen:\n  {PROTON_LAUNCH_OPTION}")
+                print(t("  In Steam → Paralives → Eigenschaften → Startoptionen:\n  {PROTON_LAUNCH_OPTION}", PROTON_LAUNCH_OPTION=PROTON_LAUNCH_OPTION))
         elif args.lcmd == "install":
             if args.key == "all":
                 done = install_recommended(gd, progress=_cli_progress)
-                print("\nInstalliert: " + (", ".join(done) if done else "nichts, war schon alles da."))
+                print(t("\nInstalliert: ") + (", ".join(done) if done else t("nichts, war schon alles da.")))
             elif args.zip:
                 install_loader_zip(args.key, Path(args.zip).expanduser(), gd)
-                print(f"{LOADERS[args.key]['title']} aus {args.zip} installiert.")
+                print(t("{x0} aus {zip} installiert.", x0=LOADERS[args.key]['title'], zip=args.zip))
             else:
-                print(f"Lade {LOADERS[args.key]['title']} von GitHub …")
+                print(t("Lade {x0} von GitHub …", x0=LOADERS[args.key]['title']))
                 v = install_loader(args.key, gd, progress=_cli_progress)
-                print(f"\n{LOADERS[args.key]['title']} {v} installiert.")
+                print(t("\n{x0} {v} installiert.", x0=LOADERS[args.key]['title'], v=v))
             if launch_option_set() is not True:
-                print(f"Jetzt noch die Steam-Startoption setzen:\n  {PROTON_LAUNCH_OPTION}")
+                print(t("Jetzt noch die Steam-Startoption setzen:\n  {PROTON_LAUNCH_OPTION}", PROTON_LAUNCH_OPTION=PROTON_LAUNCH_OPTION))
         elif args.lcmd == "uninstall":
             uninstall_loader(args.key, gd)
-            print(f"{LOADERS[args.key]['title']} entfernt (Plugins und Configs bleiben liegen).")
+            print(t("{x0} entfernt (Plugins und Configs bleiben liegen).", x0=LOADERS[args.key]['title']))
 
 
 def _run_nexus(args) -> None:
@@ -1082,120 +1083,115 @@ def _run_nexus(args) -> None:
     if args.ncmd == "key":
         if args.remove:
             nx.set_key(None)
-            print("Nexus-Key gelöscht.")
+            print(t("Nexus-Key gelöscht."))
             return
         key = args.key or nx.get_key()
         if not key:
-            print(f"Kein Key gesetzt. Kostenlos holen (ohne Premium): {nx.KEY_PAGE}\n"
-                  "Dann: paramod nexus key <DEIN-KEY>")
+            print(t("Kein Key gesetzt. Kostenlos holen (ohne Premium): {key_page}\nDann: paramod nexus key <DEIN-KEY>", key_page=nx.KEY_PAGE))
             return
         user = nx.validate_key(key)
         if args.key:
             nx.set_key(key, user)
-            print(f"Key gespeichert in {nx.KEY_FILE} (nur für dich lesbar).")
-        print(f"Angemeldet als {user.get('name')}, Premium: {'ja' if user.get('is_premium') else 'nein'}.")
+            print(t("Key gespeichert in {key_file} (nur für dich lesbar).", key_file=nx.KEY_FILE))
+        print(t("Angemeldet als {x0}, Premium: {x1}.", x0=user.get('name'), x1=t('ja') if user.get('is_premium') else t('nein')))
         h = nx.nxm_handler()
-        print(f"nxm://-Handler: {h or 'keiner'}"
-              + ("" if h == nx.NXM_DESKTOP else "  →  'paramod nexus register' für Ein-Klick-Downloads"))
+        print(t("nxm://-Handler: {x0}", x0=h or t('keiner'))
+              + ("" if h == nx.NXM_DESKTOP else t("  →  'paramod nexus register' für Ein-Klick-Downloads")))
     elif args.ncmd == "check":
         res = nx.check_updates(force_all=args.all)
         if not res:
-            print("Keine Mod ist mit Nexus verknüpft. Über nxm:// installieren, "
-                  "'paramod nexus identify' oder 'paramod nexus link'.")
+            print(t("Keine Mod ist mit Nexus verknüpft. Über nxm:// installieren, 'paramod nexus identify' oder 'paramod nexus link'."))
         for r in res:
-            mark = "UPDATE" if r["update"] else "aktuell"
-            ver = f"{r['installed'] or '?'} → {r['latest'] or 'neue Datei'}" if r["update"] else (r["installed"] or "")
+            mark = "UPDATE" if r["update"] else t("aktuell")
+            ver = f"{r['installed'] or '?'} → {r['latest'] or t('neue Datei')}" if r["update"] else (r["installed"] or "")
             print(f"[{mark:7}] {r['name']}  {ver}")
         if any(r["update"] for r in res):
-            print("Holen: paramod nexus update <Name>")
+            print(t("Holen: paramod nexus update <Name>"))
         if nx.rate_limits:
-            print(f"(Nexus-Kontingent heute noch: {nx.rate_limits.get('X-RL-Daily-Remaining', '?')})")
+            print(t("(Nexus-Kontingent heute noch: {x0})", x0=nx.rate_limits.get('X-RL-Daily-Remaining', '?')))
     elif args.ncmd == "link":
         info = nx.link_mod(args.name, args.ref)
-        print(f"Verknüpft mit „{info.get('name')}“ (v{info.get('version')}). Nächste Prüfung zeigt, "
-              "ob deine Version veraltet ist.")
+        print(t("Verknüpft mit „{x0}“ (v{x1}). Nächste Prüfung zeigt, ob deine Version veraltet ist.", x0=info.get('name'), x1=info.get('version')))
     elif args.ncmd == "identify":
         names = args.names or [n for n, m in load_state()["mods"].items() if not m.get("nexus")]
         for n in names:
             hit = nx.identify(n)
-            print(f"{n}: " + (f"erkannt als „{hit['mod'].get('name')}“" if hit else "nicht erkannt"))
+            print(f"{n}: " + (t("erkannt als „{x0}“", x0=hit['mod'].get('name')) if hit else t("nicht erkannt")))
     elif args.ncmd == "update":
         url = nx.update_mod(args.name, progress=_cli_progress)
         if url:
             open_url(url)
-            print(f"Ohne Premium lädt nur Nexus selbst. Im Browser auf „Vortex“ klicken:\n  {url}")
+            print(t("Ohne Premium lädt nur Nexus selbst. Im Browser auf „Vortex“ klicken:\n  {url}", url=url))
         else:
-            print(f"\n{args.name} aktualisiert.")
+            print(t("\n{name} aktualisiert.", name=args.name))
     elif args.ncmd == "register":
         old = nx.nxm_handler()
         path = nx.register_nxm_handler()
-        print(f"Eingetragen: {path}")
+        print(t("Eingetragen: {path}", path=path))
         if old and old != nx.NXM_DESKTOP:
-            print(f"Vorher war {old} zuständig. Zurück: xdg-mime default {old} x-scheme-handler/nxm")
+            print(t("Vorher war {old} zuständig. Zurück: xdg-mime default {old} x-scheme-handler/nxm", old=old))
 
 
 def _run_search(args) -> None:
     try:
         import paramod_browse as br
     except ImportError as e:
-        raise ParamodError(f"Stöbern-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+        raise ParamodError(t("Stöbern-Modul fehlt ({e}). install.sh nochmal laufen lassen.", e=e))
     size = 20
-    items, total = br.search(args.source, " ".join(args.term), args.sort, None,
+    items, total = br.search(args.source, " ".join(args.term), SORT_ALIASES[args.sort], None,
                              (max(args.page, 1) - 1) * size, size,
                              bool(load_state()["settings"].get("browse_adult")))
     if not items:
-        print("Nichts gefunden.")
+        print(t("Nichts gefunden."))
         return
     for it in items:
-        mark = " [installiert]" if it["installed"] else ""
-        print(f"{it['id']:>8}  {it['name']}{mark}\n          von {it['author'] or '?'} · "
-              f"{it['downloads']} Downloads · {it['page_url']}")
-    print(f"\nSeite {args.page}, {len(items)} von {total}. Installieren: "
+        mark = " [" + t("installiert") + "]" if it["installed"] else ""
+        print(t("{x0:>8}  {x1}{mark}\n          von {x2} · {x3} Downloads · {x4}", x0=it['id'], x1=it['name'], mark=mark, x2=it['author'] or '?', x3=it['downloads'], x4=it['page_url']))
+    print(t("\nSeite {page}, {x0} von {total}. Installieren: ", page=args.page, x0=len(items), total=total)
           + ("paramod curseforge install <ID>" if args.source == "curseforge"
-             else "Seite öffnen und „Vortex“ klicken"))
+             else t("Seite öffnen und „Vortex“ klicken")))
 
 
 def _run_curseforge(args) -> None:
     try:
         import paramod_curseforge as cf
     except ImportError as e:
-        raise ParamodError(f"CurseForge-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+        raise ParamodError(t("CurseForge-Modul fehlt ({e}). install.sh nochmal laufen lassen.", e=e))
     if args.ccmd == "key":
         if args.remove:
             cf.set_key(None)
-            print("CurseForge-Key gelöscht.")
+            print(t("CurseForge-Key gelöscht."))
             return
         key = args.key or cf.get_key()
         if not key:
-            print(f"Kein Key gesetzt. Beantragen über CurseForge for Studios: {cf.KEY_PAGE}\n"
-                  "Dann: paramod curseforge key <DEIN-KEY>")
+            print(t("Kein Key gesetzt. Beantragen über CurseForge for Studios: {key_page}\nDann: paramod curseforge key <DEIN-KEY>", key_page=cf.KEY_PAGE))
             return
         gid = cf.validate_key(key)
         if args.key:
             cf.set_key(key, gid)
-            print(f"Key gespeichert in {cf.KEY_FILE} (nur für dich lesbar).")
-        print(f"Key passt. Paralives hat bei CurseForge die ID {gid}.")
+            print(t("Key gespeichert in {key_file} (nur für dich lesbar).", key_file=cf.KEY_FILE))
+        print(t("Key passt. Paralives hat bei CurseForge die ID {gid}.", gid=gid))
     elif args.ccmd == "install":
         try:
-            print(f"Installiert: {cf.install(args.mod_id, progress=_cli_progress)}")
+            print(t("Installiert: {x0}", x0=cf.install(args.mod_id, progress=_cli_progress)))
         except cf.NotDistributable as e:
             open_url(e.url)
             print(f"{e}\n  {e.url}")
     elif args.ccmd == "check":
         res = cf.check_updates()
         if not res:
-            print("Keine CurseForge-Mods installiert (oder kein Key).")
+            print(t("Keine CurseForge-Mods installiert (oder kein Key)."))
         for r in res:
-            mark = "UPDATE" if r["update"] else "aktuell"
+            mark = "UPDATE" if r["update"] else t("aktuell")
             print(f"[{mark:7}] {r['name']}  {r['installed'] or ''}"
                   + (f" → {r['latest']}" if r["update"] else "")
-                  + f"\n          von {r.get('authors') or '?'} · {r.get('url') or ''}")
+                  + t("\n          von {x0} · {x1}", x0=r.get('authors') or '?', x1=r.get('url') or ''))
     elif args.ccmd == "update":
         meta = (load_state()["mods"].get(args.name) or {}).get("curseforge")
         if not meta:
-            raise ParamodError(f"„{args.name}“ kommt nicht von CurseForge.")
+            raise ParamodError(t("„{name}“ kommt nicht von CurseForge.", name=args.name))
         try:
-            print(f"\nAktualisiert: {cf.install(meta['mod_id'], progress=_cli_progress)}")
+            print(t("\nAktualisiert: {x0}", x0=cf.install(meta['mod_id'], progress=_cli_progress)))
         except cf.NotDistributable as e:
             open_url(e.url)
             print(f"{e}\n  {e.url}")
