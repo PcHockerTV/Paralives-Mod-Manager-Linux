@@ -59,6 +59,12 @@ if [ "$PY" = python3 ] && ! python3 -c "import PySide6" 2>/dev/null && ! python3
     echo "Die Kommandozeile geht auch ohne."
 fi
 
+# Läuft noch eine alte paramod-Oberfläche, würde der nächste Start nur sie nach vorn holen
+# (eine Instanz für nxm-Links). Also beenden, damit wirklich die neue Version startet.
+if pkill -u "$(id -u)" -f "$LIB/paramod.py gui" 2>/dev/null; then
+    echo "Alte paramod-Oberfläche beendet, damit die neue Version startet."
+fi
+
 cat > "$BIN/paramod" <<WRAP
 #!/usr/bin/env sh
 exec "$PY" "$LIB/paramod.py" "\$@"

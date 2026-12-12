@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.6.1 (2026-12-12)
+- Nach einem Update holt der Start nicht mehr die noch laufende alte Version nach vorn: die alte Oberfläche macht Platz, `install.sh` beendet sie.
+
+## 0.6.0 (2026-12-12)
+- Neuer Tab **Downloads**: was gerade lädt oder installiert wird, was in der Warteschlange steht, was fertig ist und was schiefging. Alle Installationen laufen über diese Warteschlange; Fehler stehen in der Liste statt als Popup.
+- **Englisch**: paramod spricht Deutsch oder Englisch (Oberfläche, Tkinter, Kommandozeile, Fehlermeldungen). Automatisch nach Systemsprache, unbekannt = Englisch, umschaltbar unter Einstellungen → „Sprache / Language“.
+- `paramod search --sort` nimmt `popular/downloads/new/updated/name` (alte deutsche Werte gehen weiter).
+
 ## 0.5.3 (2026-12-12)
 - Nexus-Links mit Leerzeichen im Dateinamen laden wieder.
 - Fehler beim `nxm://`-Download landen immer in `~/.local/share/paramod/nxm.log`.

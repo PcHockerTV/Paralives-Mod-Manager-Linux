@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -830,10 +830,15 @@ def gui_socket() -> Path:
 def send_to_gui(command: str, timeout: float = 5.0) -> bool:
     """Eine Zeile an die laufende GUI schicken (z. B. 'nxm nxm://…' oder 'show').
     True, wenn sie es angenommen hat; False, wenn keine GUI läuft oder sie nicht antwortet."""
+    return gui_request(command, timeout) == "ok"
+
+
+def gui_request(command: str, timeout: float = 5.0) -> str | None:
+    """Wie send_to_gui, gibt aber die Antwortzeile zurück (None = keine GUI erreichbar)."""
     import socket
     path = gui_socket()
     if not path.exists():
-        return False
+        return None
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)
@@ -846,8 +851,8 @@ def send_to_gui(command: str, timeout: float = 5.0) -> bool:
                     break
                 reply += chunk
     except OSError:
-        return False
-    return reply.strip() == b"ok"
+        return None
+    return reply.decode("utf-8", "replace").strip()
 
 
 def _nexus():
