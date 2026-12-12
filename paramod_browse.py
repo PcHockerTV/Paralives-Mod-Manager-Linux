@@ -40,19 +40,32 @@ SOURCES = {"nexus": "Nexus Mods", "curseforge": "CurseForge"}
 _MOD_FIELDS = """modId name summary version author category downloads endorsements adultContent
   updatedAt createdAt pictureUrl thumbnailUrl thumbnailLargeUrl uploader { name }"""
 
-_SEARCH = """query paramodBrowse($filter: ModsFilter, $sort: [ModsSort!], $offset: Int, $count: Int) {
-  mods(filter: $filter, sort: $sort, offset: $offset, count: $count) {
+_SEARCH = """query paramodBrowse($filter: ModsFilter, $facets: ModsFacet, $sort: [ModsSort!], $offset: Int,
+                     $count: Int) {
+  mods(filter: $filter, facets: $facets, sort: $sort, offset: $offset, count: $count) {
     totalCount
     nodes { %s }
   }
 }""" % _MOD_FIELDS
 
-_CATEGORIES = """query paramodCategories($domain: String) {
-  game(domainName: $domain) { id }
+# Kategorien als Facette über die Paralives-Mods selbst: liefert genau die Namen, nach denen der
+# categoryName-Filter sucht, samt Anzahl. (Die Abfrage categories(gameId) liefert dagegen die globalen
+# Collection-Kategorien wie „Essentials“ oder „Vanilla Plus“, mit denen keine Mod etwas anfangen kann.)
+_CATEGORIES = """query paramodCategories($filter: ModsFilter, $facets: ModsFacet) {
+  mods(filter: $filter, facets: $facets, count: 1) {
+    facetsData
+    nodesFacets { facet value count }
+  }
 }"""
-_CATEGORIES2 = """query paramodCats($gameId: Int) { categories(gameId: $gameId) { id name parentId approved } }"""
+_CATEGORY_SAMPLE = """query paramodCategorySample($filter: ModsFilter, $offset: Int) {
+  mods(filter: $filter, sort: [{downloads: {direction: DESC}}], offset: $offset, count: 100) {
+    totalCount
+    nodes { category }
+  }
+}"""
 
 _cache: dict[str, tuple[float, object]] = {}
+_category_mode: dict[str, str] = {}  # Kategorie → "filter", falls die Facette bei Nexus nichts findet
 CACHE_SECONDS = 300  # gleiche Suche innerhalb von 5 Minuten kostet keine neue Anfrage
 
 
@@ -123,28 +136,98 @@ def nexus_search(term: str = "", sort: str = "Beliebt", category: str | None = N
         flt["filter"] = [{"op": "OR",
                           "name": [{"value": f"*{term}*", "op": "WILDCARD"}],
                           "nameStemmed": [{"value": term, "op": "MATCHES"}]}]
-    if category:
-        flt["categoryName"] = [{"value": category, "op": "EQUALS"}]
     if not adult:
         flt["adultContent"] = [{"value": False, "op": "EQUALS"}]
     field = SORTS.get(sort, SORTS["Beliebt"])[0]
     order = [{"relevance": {"direction": "DESC"}}] if term and sort == "Beliebt" else []
     order.append({field: {"direction": "ASC" if field == "name" else "DESC"}})
     variables = {"filter": flt, "sort": order, "offset": int(offset), "count": int(count)}
-    data = _cached("nx:" + json.dumps(variables, sort_keys=True), lambda: _graphql(_SEARCH, variables))
-    page = data.get("mods") or {}
+    as_filter = dict(variables, filter=dict(flt, categoryName=[{"value": category, "op": "EQUALS"}]))
+    if category:
+        # Kategorie wie auf der Nexus-Seite als Facette auswählen. Findet Nexus damit nichts, noch
+        # einmal klassisch über den Filter, bevor wir „nichts gefunden“ behaupten. Was geklappt hat,
+        # wird für die nächsten Seiten gemerkt.
+        variables["facets"] = {"categoryName": [category]}
+        if _category_mode.get(category) == "filter":
+            variables = as_filter
+
+    def fetch(v):
+        return _cached("nx:" + json.dumps(v, sort_keys=True), lambda: _graphql(_SEARCH, v))
+    page = fetch(variables).get("mods") or {}
+    if category and not page.get("nodes") and variables is not as_filter:
+        alt = fetch(as_filter).get("mods") or {}
+        if alt.get("nodes"):
+            _category_mode[category] = "filter"
+            page = alt
     have = {int(meta["mod_id"]): name for name, meta in nx.nexus_mods().items() if meta.get("mod_id")}
     return [_nexus_item(n, have) for n in page.get("nodes") or []], int(page.get("totalCount") or 0)
 
 
-def nexus_categories() -> list[str]:
+def _facet_counts(page: dict) -> dict[str, int]:
+    """Kategorie → Anzahl aus nodesFacets oder facetsData ({"categoryName": {"Gameplay": 76}})."""
+    out: dict[str, int] = {}
+    for f in page.get("nodesFacets") or []:
+        if f.get("facet") == "categoryName" and f.get("value"):
+            out[f["value"]] = int(f.get("count") or 0)
+    if out:
+        return out
+    data = page.get("facetsData")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = None
+    if isinstance(data, dict):
+        cats = data.get("categoryName") or {}
+        if isinstance(cats, dict):
+            out = {k: int(v or 0) for k, v in cats.items() if k}
+        elif isinstance(cats, list):  # falls Nexus mal Listen liefert: [{"value":…, "count":…}]
+            out = {c.get("value") or c.get("name"): int(c.get("count") or 0) for c in cats
+                   if isinstance(c, dict) and (c.get("value") or c.get("name"))}
+    return out
+
+
+def nexus_categories(adult: bool = False) -> list[tuple[str, int | None]]:
+    """[(Kategorie, Anzahl Mods)] für Paralives, so wie Nexus sie im Filter erwartet.
+    Erst die Facette (eine Anfrage), sonst v1 games/paralives.json (braucht Key), sonst aus den
+    meistgeladenen Mods zusammengesammelt."""
+    flt: dict = {"gameDomainName": [{"value": nx.GAME_DOMAIN, "op": "EQUALS"}]}
+    if not adult:
+        flt["adultContent"] = [{"value": False, "op": "EQUALS"}]
+
+    def from_facets():
+        page = _graphql(_CATEGORIES, {"filter": flt, "facets": {"categoryName": []}}).get("mods") or {}
+        return _facet_counts(page)
+
+    def from_v1():
+        if not nx.get_key():
+            return {}
+        game = nx._api(f"games/{nx.GAME_DOMAIN}.json")
+        root = {c.get("category_id") for c in game.get("categories") or [] if c.get("parent_category") is False}
+        return {c["name"]: None for c in game.get("categories") or []
+                if c.get("name") and c.get("category_id") not in root}
+
+    def from_sample():
+        names: dict[str, int] = {}
+        for offset in (0, 100, 200):
+            page = _graphql(_CATEGORY_SAMPLE, {"filter": flt, "offset": offset}).get("mods") or {}
+            for n in page.get("nodes") or []:
+                if n.get("category"):
+                    names[n["category"]] = names.get(n["category"], 0) + 1
+            if offset + 100 >= int(page.get("totalCount") or 0):
+                return names
+        return {k: None for k in names}  # nur Stichprobe, Zahlen wären gelogen
+
     def load():
-        game = (_graphql(_CATEGORIES, {"domain": nx.GAME_DOMAIN}).get("game") or {})
-        if not game.get("id"):
-            return []
-        cats = _graphql(_CATEGORIES2, {"gameId": int(game["id"])}).get("categories") or []
-        return sorted({c["name"] for c in cats if c.get("approved", True) and c.get("name")}, key=str.lower)
-    return _cached("nx:categories", load)
+        for source in (from_facets, from_v1, from_sample):
+            try:
+                cats = source()
+            except pm.ParamodError:
+                cats = {}
+            if cats:
+                return sorted(cats.items(), key=lambda kv: kv[0].lower())
+        return []
+    return _cached(f"nx:categories:{adult}", load)
 
 
 def nexus_install(mod_id: int, progress=None) -> str | None:
@@ -209,7 +292,8 @@ def categories(source: str) -> list[tuple[str, object]]:
     try:
         if source == "curseforge":
             return [(c["name"], c["id"]) for c in cf_categories()] if cf.available() else []
-        return [(c, c) for c in nexus_categories()]
+        adult = bool(pm.load_state()["settings"].get("browse_adult"))
+        return [(f"{name} ({n})" if n is not None else name, name) for name, n in nexus_categories(adult)]
     except pm.ParamodError:
         return []  # ohne Kategorien geht's auch
 
