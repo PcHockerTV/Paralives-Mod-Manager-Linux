@@ -7,7 +7,9 @@
 > (pulled in automatically when a script mod needs them), comes with a Qt GUI (PySide6) in a frosted-glass
 > style with mod preview images (falls back to a plain Tkinter GUI),
 > checks for mod updates via the official **Nexus Mods** API (free personal API key, no Premium needed)
-> and handles Nexus "Mod Manager Download" (`nxm://`) links on Linux. CurseForge support is planned.
+> and handles Nexus "Mod Manager Download" (`nxm://`) links on Linux. A built-in **browse** tab searches
+> Paralives mods on Nexus Mods (GraphQL API v2) and CurseForge (official API, enabled once an API key is set)
+> with images, categories and sorting. No embedded web browser.
 > Steam Workshop subscriptions are shown with their titles; unsubscribing opens the item in the Steam client.
 > No scraping, no redistribution of mod files: downloads always come from the original source.
 > Unofficial community project, not affiliated with Paralives Studio, Nexus Mods or CurseForge/Overwolf.
@@ -52,11 +54,14 @@ unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
 - **Mods:** Liste aller Mods, Script-Mods und Workshop-Abos (mit Titel) mit **Vorschaubild**, rechts ein
   Detailbereich mit großem Bild. Doppelklick schaltet an/aus,
   „Mod installieren“ nimmt Zip, Ordner, `.paralives` oder `.dll`. Rechtsklick: Nexus-Seite, mit Nexus
-  verknüpfen, Update holen, bei Workshop-Mods „Abo kündigen“. „Updates prüfen“ fragt Nexus.
+  verknüpfen, Update holen, bei Workshop-Mods „Abo kündigen“. „Updates prüfen“ fragt Nexus und CurseForge.
+- **Stöbern:** Mods von Nexus Mods und CurseForge direkt in paramod suchen, mit Bildern, Kategorien und
+  Sortierung (beliebt, Downloads, neu, aktualisiert, Name). Rechts Details, darunter „Installieren“ bzw.
+  „Über Nexus laden“ und „Seite öffnen“. Bereits installierte Mods sind markiert. Siehe [Stöbern](#stöbern).
 - **Loader:** BepInEx und Configuration Manager mit einem Klick installieren/aktualisieren/entfernen
   („Alles Empfohlene installieren“), dazu ein Check, ob die Steam-Startoption gesetzt ist (mit Kopier-Knopf).
-- **Einstellungen:** Pfade überschreiben, falls die Erkennung danebenliegt. Nexus-API-Key eintragen
-  und paramod als Öffner für `nxm://`-Links eintragen.
+- **Einstellungen:** Pfade überschreiben, falls die Erkennung danebenliegt. Nexus- und CurseForge-API-Key
+  eintragen und paramod als Öffner für `nxm://`-Links eintragen.
 
 ### Vorschaubilder
 Woher, in dieser Reihenfolge:
@@ -64,9 +69,12 @@ Woher, in dieser Reihenfolge:
    GIF, WebP, bis zwei Ordner tief), sonst das erstbeste Bild. Eigenes Bild gewünscht? `preview.png` reinlegen.
 2. **Nexus:** das Titelbild der Mod (`picture_url`), braucht den API-Key, wird einmal geholt und gemerkt.
 3. **Steam Workshop:** das Vorschaubild des Items (öffentliche Steam-API, kommt mit dem Titel in einer Anfrage).
+4. **CurseForge:** das Logo der Mod, gemerkt beim Installieren (keine Extra-Anfrage).
 
 Kein Bild? Dann gibt's eine Farbfläche mit Anfangsbuchstaben. Heruntergeladene Bilder liegen in
 `~/.cache/paramod/previews`. Rechtsklick → „Vorschaubild neu suchen“ holt es erneut.
+
+![Stöbern (Beispieldaten)](docs/screenshot-browse.png)
 
 ![Einstellungen](docs/screenshot-nexus.png)
 
@@ -94,6 +102,11 @@ paramod nexus check                   # Updates suchen
 paramod nexus update CozyKitchen.mod  # Update holen (ohne Premium: öffnet die Dateiseite)
 paramod nexus link MeinMod https://www.nexusmods.com/paralives/mods/123
 paramod nexus identify                # manuell installierte Nexus-Zips per MD5 erkennen
+paramod search kitchen                # Nexus durchsuchen (--source curseforge, --sort Downloads, --page 2)
+paramod curseforge key <KEY>          # CurseForge-API-Key prüfen und speichern
+paramod curseforge install <ID>       # CurseForge-Mod per ID installieren
+paramod curseforge check              # CurseForge-Updates suchen (eine Anfrage für alle)
+paramod curseforge update <Name>      # Update holen
 paramod workshop list                 # Workshop-Abos mit Titel
 paramod workshop unsubscribe <ID>     # Workshop-Seite im Steam-Client öffnen, dort kündigen
 ```
@@ -116,6 +129,31 @@ paramod workshop unsubscribe <ID>     # Workshop-Seite im Steam-Client öffnen, 
 Schon vorhandene Nexus-Mods: Wenn paramod die Original-Zip kennt (über paramod installiert), erkennt es sie
 per MD5 automatisch beim Installieren bzw. bei der Update-Suche. Sonst Rechtsklick → „Mit Nexus verknüpfen“.
 Dann ist die installierte Version unbekannt und die erste Prüfung meldet im Zweifel ein Update.
+
+## Stöbern
+Kein eingebetteter Browser, sondern eine echte Liste über die offiziellen Schnittstellen. Beide Seiten
+erlauben das, Webseiten auslesen dagegen nicht (bei CurseForge ausdrücklich verboten).
+
+**Nexus Mods** (GraphQL-API v2, `api.nexusmods.com/v2/graphql`): Suche nach Name, Kategorie, Sortierung,
+Bilder, Downloads, Endorsements. Der Nexus-Key wird mitgeschickt, wenn er da ist; öffentliche Mod-Daten
+sollte Nexus auch ohne liefern. Mods ab 18 sind standardmäßig ausgeblendet (Einstellungen → Nexus Mods).
+Installieren: ohne Premium öffnet paramod die Dateiseite, dort „Mod Manager Download“ klicken, der
+`nxm://`-Handler macht den Rest. Mit Premium lädt paramod die neueste Hauptdatei direkt.
+
+**CurseForge** (offizielle API, `api.curseforge.com`): geht an, sobald unter **Einstellungen → CurseForge**
+ein API-Key steht (gibt's nur per Antrag bei CurseForge for Studios), alternativ `PARAMOD_CURSEFORGE_KEY`.
+Der Key liegt nur in `~/.local/share/paramod/curseforge.json` (Rechte 600). paramod sucht die Paralives-ID
+einmal über `/v1/games` und merkt sie sich (`PARAMOD_CURSEFORGE_GAME_ID` überschreibt). Installieren lädt die
+neueste Release-Datei direkt; seit 16.07.2026 will auch der Download-Server `edge.forgecdn.net` den Key, den
+schickt paramod nur an CurseForge-eigene Hosts. Hat der Autor Downloads außerhalb von CurseForge verboten
+(`allowModDistribution = false`), öffnet paramod nur die Seite. Updates: eine Anfrage für alle installierten
+CurseForge-Mods.
+
+Sparsam mit Anfragen: gleiche Suchen werden 5 Minuten gemerkt, Bilder landen im Bilder-Cache, nachgeladen
+wird erst beim Runterscrollen (24 pro Seite).
+
+Wichtig für später: Persönliche Nexus-Keys sind laut Nexus nur für Tests und Eigengebrauch gedacht. Wenn
+paramod öffentlich viele Nutzer hat, muss es bei Nexus als App registriert werden (dann mit SSO-Login).
 
 ## Steam Workshop
 Workshop-Abos liegen in `steamapps/workshop/content/1118520/<ID>` und gehören Steam. paramod zeigt sie mit
@@ -170,7 +208,7 @@ Die meisten Paralives-Mods kommen von **Nexus Mods** und **CurseForge**. Deshalb
 
 | Quelle | Wie | Status |
 |---|---|---|
-| CurseForge | Offizielle CurseForge-API (API-Key), Fingerprint-Abgleich für bereits installierte Mods, Update-Prüfung pro Mod | geplant, API-Key beantragt |
+| CurseForge | Offizielle CurseForge-API (API-Key): Stöbern, Installieren, Update-Prüfung für über paramod installierte Mods | drin, wartet auf den API-Key; Fingerprint-Abgleich für schon vorhandene Mods fehlt noch |
 | Nexus Mods | Offizielle Nexus-API (`updated.json` / `files.json`), Downloads über den `nxm://`-Link der Mod-Seite (funktioniert ohne Premium) | drin (siehe oben) |
 | Steam Workshop | anzeigen, Seite öffnen, Abo kündigen über Steam; Steam aktualisiert selbst | drin |
 
@@ -189,15 +227,20 @@ Grundsätze:
 6. Der Configuration Manager wurde noch nicht im echten Spiel getestet.
 7. Nexus: Spiel-Domain `paralives`, nxm-Links im Format `nxm://paralives/mods/<ID>/files/<ID>?key=…&expires=…`.
    Die Nexus-Anbindung ist gegen nachgebaute API-Antworten getestet, noch nicht gegen die echte API.
-8. Der nxm-Handler läuft über `xdg-mime` (Paket `xdg-utils`). Browser als Flatpak/Snap reichen den Link
+   Das gilt auch fürs Stöbern: Die GraphQL-Abfrage folgt dem Schema aus der offiziellen Nexus-App, live
+   ausprobiert wurde sie noch nicht. Insbesondere die Namenssuche (Wildcard + Wortstamm) kann Feinschliff brauchen.
+8. CurseForge: Paralives hat dort den Slug `paralives`, und die Sortier-Nummern der API stimmen (1 = Featured,
+   2 = Beliebtheit, 3 = zuletzt aktualisiert, 4 = Name, 6 = Downloads, 11 = neu). Ebenfalls nur gegen Attrappen getestet.
+9. Der nxm-Handler läuft über `xdg-mime` (Paket `xdg-utils`). Browser als Flatpak/Snap reichen den Link
    über das Desktop-Portal weiter, das sollte klappen, ist aber ungetestet.
 
 ## Noch nicht drin
-- CurseForge-Updates (wartet auf den API-Key).
+- CurseForge-Fingerprint-Abgleich für Mods, die nicht über paramod kamen.
+- Stöbern in der Tkinter-Notlösung (nur in der Qt-Oberfläche).
+- Lange Mod-Beschreibungen und Dateiauswahl im Stöbern (bisher Kurzbeschreibung und neueste Datei).
 - Workshop-Mods direkt an/aus schalten (Speicherort im Spiel unbekannt, siehe oben).
 - Nexus-Login per SSO statt API-Key (braucht eine bei Nexus registrierte App, kommt bei einer öffentlichen Version).
 - Drag & Drop in die GUI (mit Qt jetzt machbar, nur noch nicht gebaut).
-- Vorschaubilder für CurseForge-Mods (kommt mit dem API-Key).
 
 ## Mitmachen
 Bugs, falsche Pfade, kaputte Mods: bitte als [Issue](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/issues) melden.

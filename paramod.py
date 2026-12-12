@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -291,10 +291,12 @@ def _merge_into(src: Path, dest: Path) -> list[str]:
     return written
 
 
-def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: str | None = None) -> Path:
-    """Datei laden. progress(gelesen, gesamt) wird optional aufgerufen."""
+def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: str | None = None,
+             headers: dict | None = None) -> Path:
+    """Datei laden. progress(gelesen, gesamt) wird optional aufgerufen.
+    headers: zusätzliche Header, z. B. der CurseForge-Key für deren CDN."""
     dest_dir.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     if not filename:  # CDN-Links haben Query-Strings, die gehören nicht in den Dateinamen
         filename = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
     filename = Path(filename).name or "download.bin"  # nie aus dem Ordner ausbrechen
@@ -473,6 +475,7 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
                      "managed": bool(meta), "workshop": managed_by_steam,
                      "version": meta.get("version"), "update_url": meta.get("update_url"),
                      "source": meta.get("source"), "nexus": meta.get("nexus"),
+                     "curseforge": meta.get("curseforge"),
                      "workshop_id": None, "title": None}
 
     def is_mod(n): return n.endswith((".mod", ".paralives")) or n in state["mods"]
@@ -703,6 +706,22 @@ def main(argv=None) -> None:
                     ).add_argument("name")
     nsub.add_parser("register", help="paramod als nxm://-Handler eintragen")
 
+    sp = sub.add_parser("search", help="Mods auf Nexus/CurseForge suchen")
+    sp.add_argument("term", nargs="*")
+    sp.add_argument("--source", choices=["nexus", "curseforge"], default="nexus")
+    sp.add_argument("--sort", default="Beliebt",
+                    choices=["Beliebt", "Downloads", "Neu", "Zuletzt aktualisiert", "Name"])
+    sp.add_argument("--page", type=int, default=1)
+
+    cp = sub.add_parser("curseforge", help="CurseForge: API-Key, Installieren, Updates")
+    csub = cp.add_subparsers(dest="ccmd", required=True)
+    ck = csub.add_parser("key", help="API-Key setzen/prüfen (ohne Argument: Status)")
+    ck.add_argument("key", nargs="?")
+    ck.add_argument("--remove", action="store_true")
+    csub.add_parser("install", help="Mod per CurseForge-ID installieren").add_argument("mod_id", type=int)
+    csub.add_parser("check", help="Updates suchen")
+    csub.add_parser("update", help="Update holen").add_argument("name")
+
     wp = sub.add_parser("workshop", help="Steam-Workshop-Abos anzeigen/öffnen")
     wsub = wp.add_subparsers(dest="wcmd", required=True)
     wsub.add_parser("list")
@@ -810,6 +829,10 @@ def _run(args, md, gd) -> None:
             raise
     elif args.cmd == "nexus":
         _run_nexus(args)
+    elif args.cmd == "search":
+        _run_search(args)
+    elif args.cmd == "curseforge":
+        _run_curseforge(args)
     elif args.cmd == "workshop":
         items = workshop_items()
         if args.wcmd == "list":
@@ -909,6 +932,72 @@ def _run_nexus(args) -> None:
         print(f"Eingetragen: {path}")
         if old and old != nx.NXM_DESKTOP:
             print(f"Vorher war {old} zuständig. Zurück: xdg-mime default {old} x-scheme-handler/nxm")
+
+
+def _run_search(args) -> None:
+    try:
+        import paramod_browse as br
+    except ImportError as e:
+        raise ParamodError(f"Stöbern-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+    size = 20
+    items, total = br.search(args.source, " ".join(args.term), args.sort, None,
+                             (max(args.page, 1) - 1) * size, size,
+                             bool(load_state()["settings"].get("browse_adult")))
+    if not items:
+        print("Nichts gefunden.")
+        return
+    for it in items:
+        mark = " [installiert]" if it["installed"] else ""
+        print(f"{it['id']:>8}  {it['name']}{mark}\n          von {it['author'] or '?'} · "
+              f"{it['downloads']} Downloads · {it['page_url']}")
+    print(f"\nSeite {args.page}, {len(items)} von {total}. Installieren: "
+          + ("paramod curseforge install <ID>" if args.source == "curseforge"
+             else "Seite öffnen und „Mod Manager Download“ klicken"))
+
+
+def _run_curseforge(args) -> None:
+    try:
+        import paramod_curseforge as cf
+    except ImportError as e:
+        raise ParamodError(f"CurseForge-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+    if args.ccmd == "key":
+        if args.remove:
+            cf.set_key(None)
+            print("CurseForge-Key gelöscht.")
+            return
+        key = args.key or cf.get_key()
+        if not key:
+            print(f"Kein Key gesetzt. Beantragen über CurseForge for Studios: {cf.KEY_PAGE}\n"
+                  "Dann: paramod curseforge key <DEIN-KEY>")
+            return
+        gid = cf.validate_key(key)
+        if args.key:
+            cf.set_key(key, gid)
+            print(f"Key gespeichert in {cf.KEY_FILE} (nur für dich lesbar).")
+        print(f"Key passt. Paralives hat bei CurseForge die ID {gid}.")
+    elif args.ccmd == "install":
+        try:
+            print(f"Installiert: {cf.install(args.mod_id, progress=_cli_progress)}")
+        except cf.NotDistributable as e:
+            open_url(e.url)
+            print(f"{e}\n  {e.url}")
+    elif args.ccmd == "check":
+        res = cf.check_updates()
+        if not res:
+            print("Keine CurseForge-Mods installiert (oder kein Key).")
+        for r in res:
+            mark = "UPDATE" if r["update"] else "aktuell"
+            print(f"[{mark:7}] {r['name']}  {r['installed'] or ''}"
+                  + (f" → {r['latest']}" if r["update"] else ""))
+    elif args.ccmd == "update":
+        meta = (load_state()["mods"].get(args.name) or {}).get("curseforge")
+        if not meta:
+            raise ParamodError(f"„{args.name}“ kommt nicht von CurseForge.")
+        try:
+            print(f"\nAktualisiert: {cf.install(meta['mod_id'], progress=_cli_progress)}")
+        except cf.NotDistributable as e:
+            open_url(e.url)
+            print(f"{e}\n  {e.url}")
 
 
 if __name__ == "__main__":
