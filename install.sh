@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # paramod für den aktuellen Nutzer installieren (kein root nötig).
 #   ./install.sh            installieren/aktualisieren
+#   ./install.sh --no-qt    ohne PySide6 (dann gibt's nur die schlichte Tkinter-GUI)
 #   ./install.sh --remove   wieder entfernen (deine Mods und Einstellungen bleiben)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -13,26 +14,54 @@ if [ "${1:-}" = "--remove" ]; then
         echo "Hinweis: nxm://-Links haben jetzt keinen Öffner mehr."
     fi
     rm -f "$BIN/paramod" "$APPS/paramod.desktop" "$APPS/paramod-nxm.desktop"
-    rm -f "$LIB/paramod.py" "$LIB/paramod_gui.py" "$LIB/paramod_nexus.py"
+    rm -f "$LIB/paramod.py" "$LIB/paramod_gui.py" "$LIB/paramod_nexus.py" "$LIB/paramod_qt.py" "$LIB/paramod_previews.py"
+    rm -rf "$LIB/venv"
     rmdir "$LIB" 2>/dev/null || true
     echo "paramod entfernt. Mods und ~/.local/share/paramod bleiben."
     exit 0
 fi
 
 command -v python3 >/dev/null || { echo "python3 fehlt. Ernsthaft?"; exit 1; }
-if ! python3 -c "import tkinter" 2>/dev/null; then
-    echo "Hinweis: Für die GUI fehlt Tkinter. Nachinstallieren mit:"
+mkdir -p "$LIB" "$BIN" "$APPS"
+cp "$HERE/paramod.py" "$HERE/paramod_gui.py" "$HERE/paramod_nexus.py" "$HERE/paramod_qt.py" \
+   "$HERE/paramod_previews.py" "$LIB/"
+
+# Qt-Oberfläche (Glas-Look, Vorschaubilder) braucht PySide6. Reihenfolge: Systempaket nehmen, wenn da,
+# sonst eine eigene venv unter $LIB/venv (kein sudo, fasst dein System-Python nicht an).
+PY=python3
+if [ "${1:-}" = "--no-qt" ]; then
+    echo "Ohne Qt. Die GUI ist dann die schlichte Tkinter-Variante."
+elif python3 -c "import PySide6" 2>/dev/null; then
+    echo "PySide6 vom System gefunden. Glas-Look geht."
+elif [ -x "$LIB/venv/bin/python" ] && "$LIB/venv/bin/python" -c "import PySide6" 2>/dev/null; then
+    PY="$LIB/venv/bin/python"
+    "$PY" -m pip install -q --disable-pip-version-check --upgrade PySide6 >/dev/null 2>&1 || true
+    echo "PySide6 in $LIB/venv ist da."
+else
+    echo "Lade PySide6 (Qt, ca. 100–200 MB) in $LIB/venv …"
+    if python3 -m venv "$LIB/venv" 2>/dev/null && "$LIB/venv/bin/python" -m pip install -q --disable-pip-version-check PySide6; then
+        PY="$LIB/venv/bin/python"
+        echo "PySide6 installiert."
+    else
+        rm -rf "$LIB/venv"
+        echo "PySide6 ging nicht (fehlt python3-venv? Kein Netz?). Alternativ per Paketmanager:"
+        echo "  Debian 13 / neuere Ubuntus: sudo apt install python3-pyside6.qtwidgets"
+        echo "  Fedora:                  sudo dnf install python3-pyside6"
+        echo "  Arch/Manjaro/SteamOS:    sudo pacman -S pyside6"
+        echo "Bis dahin startet die schlichte Tkinter-GUI."
+    fi
+fi
+if [ "$PY" = python3 ] && ! python3 -c "import PySide6" 2>/dev/null && ! python3 -c "import tkinter" 2>/dev/null; then
+    echo "Hinweis: Für die Ersatz-GUI fehlt auch Tkinter:"
     echo "  Debian/Ubuntu/Mint: sudo apt install python3-tk"
     echo "  Fedora:             sudo dnf install python3-tkinter"
     echo "  Arch/Manjaro:       sudo pacman -S tk"
     echo "Die Kommandozeile geht auch ohne."
 fi
 
-mkdir -p "$LIB" "$BIN" "$APPS"
-cp "$HERE/paramod.py" "$HERE/paramod_gui.py" "$HERE/paramod_nexus.py" "$LIB/"
 cat > "$BIN/paramod" <<WRAP
 #!/usr/bin/env sh
-exec python3 "$LIB/paramod.py" "\$@"
+exec "$PY" "$LIB/paramod.py" "\$@"
 WRAP
 chmod +x "$BIN/paramod"
 sed "s|@EXEC@|$BIN/paramod gui|" "$HERE/paramod.desktop" > "$APPS/paramod.desktop"
