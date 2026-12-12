@@ -12,7 +12,9 @@ ANNAHMEN (bitte prüfen, siehe README.md):
   * Script-Mods = BepInEx-5-Plugins in <Spielordner>/BepInEx/plugins.
   * BepInEx 5 (Unity Mono, win x64) und der Configuration Manager kommen direkt von den
     offiziellen GitHub-Releases. Script-Mods ziehen BepInEx automatisch nach.
-  * Workshop-Mods (steamapps/workshop/content/1118520) werden nur angezeigt.
+  * Workshop-Mods (steamapps/workshop/content/1118520) gehören Steam. paramod zeigt sie mit Titel an
+    und öffnet für "Abo kündigen" die Workshop-Seite in Steam. An/Aus geht nur im Spiel
+    (Hauptmenü → Mods), weil das Speicherformat des Spiels unbekannt ist.
   * "Deaktivieren" = Mod in einen Parkplatz-Ordner verschieben. Das Spiel sieht sie dann nicht.
 """
 from __future__ import annotations
@@ -25,17 +27,18 @@ import shutil
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
 # Steam-Forum sagt "Paralives/Paralives" mit *.mod-Ordnern, ein Community-Guide "Paralives/Mods".
 MOD_SUBDIRS = ["Paralives", "Mods"]
-STATE_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "paramod"
+STATE_DIR = Path((os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")) / "paramod"
 DISABLED_DIR = STATE_DIR / "disabled"
 DISABLED_PLUGINS_DIR = STATE_DIR / "disabled-plugins"
 DOWNLOAD_DIR = STATE_DIR / "downloads"
@@ -157,13 +160,50 @@ def find_game_dir() -> Path | None:
     return None
 
 
-def workshop_mods() -> list[Path]:
+def workshop_items() -> list[Path]:
+    """Ein Ordner pro abonniertem Workshop-Item: .../workshop/content/1118520/<ID>."""
     out = []
     for lib in steam_libraries():
         ws = lib / "steamapps/workshop/content" / APP_ID
         if ws.is_dir():
-            out += sorted(p for item in ws.iterdir() if item.is_dir() for p in item.iterdir())
+            out += sorted((p for p in ws.iterdir() if p.is_dir() and p.name.isdigit()),
+                          key=lambda p: int(p.name))
     return out
+
+
+def workshop_mods() -> list[Path]:
+    """Inhalt der Workshop-Items (alte Schnittstelle, eine Ebene tiefer)."""
+    return [p for item in workshop_items() for p in sorted(item.iterdir())]
+
+
+def workshop_page(item_id: str, steam_client: bool = True) -> str:
+    """Workshop-Seite. Im Steam-Client (steam://) ist man eingeloggt, dort gibt's „Abo kündigen“."""
+    web = f"https://steamcommunity.com/sharedfiles/filedetails/?id={item_id}"
+    return f"steam://openurl/{web}" if steam_client else web
+
+
+def workshop_titles(ids: list[str], refresh: bool = False) -> dict[str, str]:
+    """Titel der Workshop-Items über die öffentliche Steam-Web-API (ohne Key). Wird gecacht.
+    Netz weg? Dann eben IDs statt Namen, die Welt geht davon nicht unter."""
+    state = load_state()
+    cache = state.setdefault("workshop_titles", {})
+    missing = [i for i in ids if refresh or i not in cache]
+    if missing:
+        form = {"itemcount": str(len(missing))}
+        form.update({f"publishedfileids[{n}]": i for n, i in enumerate(missing)})
+        req = urllib.request.Request(
+            "https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/",
+            data=urllib.parse.urlencode(form).encode(), headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                details = json.load(r).get("response", {}).get("publishedfiledetails", [])
+            for d in details:
+                if d.get("title"):
+                    cache[str(d["publishedfileid"])] = d["title"]
+            save_state(state)
+        except Exception:  # noqa: BLE001
+            pass
+    return {i: cache[i] for i in ids if i in cache}
 
 
 def ensure_mods_dir(mods_dir: str | Path | None = None) -> Path:
@@ -248,11 +288,14 @@ def _merge_into(src: Path, dest: Path) -> list[str]:
     return written
 
 
-def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None) -> Path:
+def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: str | None = None) -> Path:
     """Datei laden. progress(gelesen, gesamt) wird optional aufgerufen."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    target = dest_dir / url.rstrip("/").rsplit("/", 1)[-1]
+    if not filename:  # CDN-Links haben Query-Strings, die gehören nicht in den Dateinamen
+        filename = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
+    filename = Path(filename).name or "download.bin"  # nie aus dem Ordner ausbrechen
+    target = dest_dir / filename
     with urllib.request.urlopen(req, timeout=60) as r, open(target.with_suffix(".part"), "wb") as fh:
         total = int(r.headers.get("Content-Length") or 0)
         done = 0
@@ -281,7 +324,7 @@ def _remove_path(p: Path) -> None:
 def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path | None = None,
                 name: str | None = None, version: str | None = None, update_url: str | None = None,
                 force: bool = False, keep_name: bool = False, kind: str | None = None,
-                auto_deps: bool = True, progress=None) -> str:
+                auto_deps: bool = True, progress=None, extra: dict | None = None) -> str:
     """Mod/Plugin installieren. Gibt den Namen zurück, unter dem es verwaltet wird.
     auto_deps: fehlt BepInEx für einen Script-Mod, wird es automatisch mitinstalliert."""
     src = Path(source).expanduser()
@@ -314,7 +357,7 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
             state["mods"][name] = {"kind": "framework", "enabled": True, "files": files,
                                    "source": str(src.resolve()), "version": version,
                                    "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                                   "update_url": update_url}
+                                   "update_url": update_url, **(extra or {})}
             save_state(state)
             return name
 
@@ -349,7 +392,8 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
         "source": str(src.resolve()),
         "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "version": version,
-        "update_url": update_url,  # Platzhalter für automatische Updates (Nexus/CurseForge)
+        "update_url": update_url,
+        **(extra or {}),  # z. B. {"nexus": {...}} für Update-Prüfung
     }
     save_state(state)
     return name
@@ -365,8 +409,15 @@ def _locations(name: str, meta: dict | None, mods_dir: Path | None, game_dir: Pa
     return (md / name if md else None), DISABLED_DIR / name
 
 
+WORKSHOP_HINT = ("Workshop-Mods gehören Steam. An/Aus: im Spiel unter Hauptmenü → Mods. "
+                 "Löschen = Abo kündigen: 'paramod workshop unsubscribe <ID>' oder im Spiel der Mülleimer. "
+                 "Ordner verschieben/löschen bringt nichts, Steam lädt sie beim nächsten Start wieder.")
+
+
 def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
                 game_dir: Path | None = None) -> None:
+    if name.startswith("workshop:"):
+        raise ParamodError(WORKSHOP_HINT)
     state = load_state()
     meta = state["mods"].get(name)
     if meta and meta.get("kind") == "framework":
@@ -399,6 +450,8 @@ def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path
 
 
 def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = None) -> None:
+    if name.startswith("workshop:"):
+        raise ParamodError(WORKSHOP_HINT)
     state = load_state()
     _remove(name, state, mods_dir, game_dir)
     save_state(state)
@@ -416,7 +469,8 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
         out[name] = {"name": name, "kind": kind, "enabled": enabled,
                      "managed": bool(meta), "workshop": managed_by_steam,
                      "version": meta.get("version"), "update_url": meta.get("update_url"),
-                     "source": meta.get("source")}
+                     "source": meta.get("source"), "nexus": meta.get("nexus"),
+                     "workshop_id": None, "title": None}
 
     def is_mod(n): return n.endswith((".mod", ".paralives")) or n in state["mods"]
     if md and md.is_dir():
@@ -437,8 +491,11 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
     for name, meta in state["mods"].items():
         if meta.get("kind") == "framework":
             add(name, "framework", True)
-    for p in workshop_mods():
-        add(f"{p.parent.name}/{p.name}", "workshop", True, managed_by_steam=True)
+    for item in workshop_items():
+        add(f"workshop:{item.name}", "workshop", True, managed_by_steam=True)
+        out[f"workshop:{item.name}"].update(
+            workshop_id=item.name, path=str(item),
+            title=state.get("workshop_titles", {}).get(item.name))
     return sorted(out.values(), key=lambda m: (m["kind"] == "workshop", m["name"].lower()))
 
 
@@ -578,6 +635,23 @@ def launch_option_set() -> bool | None:
     return False if found_any else None
 
 
+def open_url(url: str) -> None:
+    """Link im Standardbrowser bzw. steam:// im Steam-Client öffnen."""
+    import subprocess
+    try:
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        print(f"Bitte selbst öffnen: {url}")
+
+
+def _nexus():
+    try:
+        import paramod_nexus
+    except ImportError as e:  # Datei fehlt neben paramod.py
+        raise ParamodError(f"Nexus-Modul fehlt ({e}). install.sh nochmal laufen lassen.")
+    return paramod_nexus
+
+
 # --------------------------------------------------------------------------- CLI
 
 def _cli_progress(done: int, total: int) -> None:
@@ -607,6 +681,31 @@ def main(argv=None) -> None:
         sub.add_parser(cmd, help=h).add_argument("names", nargs="+")
 
     sub.add_parser("list", help="Mods anzeigen")
+    sub.add_parser("nxm", help="nxm://-Link von Nexus verarbeiten (ruft der Browser auf)"
+                   ).add_argument("url")
+
+    np_ = sub.add_parser("nexus", help="Nexus Mods: API-Key, Updates, Verknüpfungen")
+    nsub = np_.add_subparsers(dest="ncmd", required=True)
+    nk = nsub.add_parser("key", help="API-Key setzen/prüfen (ohne Argument: Status)")
+    nk.add_argument("key", nargs="?")
+    nk.add_argument("--remove", action="store_true", help="gespeicherten Key löschen")
+    nsub.add_parser("check", help="Nach Updates suchen").add_argument(
+        "--all", action="store_true", help="jede Mod einzeln fragen statt updated.json")
+    nl = nsub.add_parser("link", help="Mod mit Nexus-Seite verknüpfen")
+    nl.add_argument("name")
+    nl.add_argument("ref", help="Mod-ID oder https://www.nexusmods.com/paralives/mods/<ID>")
+    nsub.add_parser("identify", help="Mods per MD5 der Original-Zip bei Nexus erkennen"
+                    ).add_argument("names", nargs="*", help="leer = alle unverknüpften")
+    nsub.add_parser("update", help="Update holen (ohne Premium: öffnet die Dateiseite)"
+                    ).add_argument("name")
+    nsub.add_parser("register", help="paramod als nxm://-Handler eintragen")
+
+    wp = sub.add_parser("workshop", help="Steam-Workshop-Abos anzeigen/öffnen")
+    wsub = wp.add_subparsers(dest="wcmd", required=True)
+    wsub.add_parser("list")
+    for cmd, h in (("open", "Workshop-Seite im Steam-Client öffnen"),
+                   ("unsubscribe", "Workshop-Seite öffnen, dort „Abonniert“ anklicken = kündigen")):
+        wsub.add_parser(cmd, help=h).add_argument("id")
     sub.add_parser("where", help="Erkannte Pfade anzeigen")
     sub.add_parser("gui", help="Grafische Oberfläche starten")
 
@@ -632,6 +731,14 @@ def _run(args, md, gd) -> None:
         name = install_mod(args.source, md, gd, args.name, args.mod_version, args.update_url,
                            args.force, args.keep_name, args.kind, auto_deps=not args.no_deps)
         print(f"Installiert: {name}")
+        nx = _nexus()
+        if nx.get_key() and Path(args.source).expanduser().is_file():
+            try:
+                hit = nx.identify(name)
+                if hit:
+                    print(f"Bei Nexus erkannt: {hit['mod'].get('name')} – Updates werden geprüft.")
+            except ParamodError as e:
+                print(f"(Nexus-Erkennung übersprungen: {e})")
     elif args.cmd in ("enable", "disable"):
         for n in args.names:
             try:
@@ -641,8 +748,11 @@ def _run(args, md, gd) -> None:
                 print(e)
     elif args.cmd == "remove":
         for n in args.names:
-            remove_mod(n, md, gd)
-            print(f"Entfernt: {n}")
+            try:
+                remove_mod(n, md, gd)
+                print(f"Entfernt: {n}")
+            except ParamodError as e:
+                print(e)
     elif args.cmd == "list":
         mods = list_mods(md, gd)
         if not mods:
@@ -653,6 +763,12 @@ def _run(args, md, gd) -> None:
                 status = "WS "
             ver = f"  v{m['version']}" if m["version"] else ""
             tag = "" if m["managed"] or m["workshop"] else "  (extern/manuell)"
+            if m["workshop"] and m["title"]:
+                tag = f"  „{m['title']}“"
+            if m["nexus"]:
+                tag += f"  [Nexus {m['nexus']['mod_id']}]"
+                if m["nexus"].get("latest"):
+                    tag += f"  UPDATE: {m['nexus']['latest'].get('version') or 'neue Datei'}"
             print(f"[{status}] {m['name']}  <{m['kind']}>{ver}{tag}")
     elif args.cmd == "where":
         print("Steam-Bibliotheken:")
@@ -669,6 +785,32 @@ def _run(args, md, gd) -> None:
             raise ParamodError(f"GUI geht nicht ({e}). Tkinter fehlt vermutlich: "
                                "python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).")
         paramod_gui.main()
+    elif args.cmd == "nxm":
+        nx = _nexus()
+        try:
+            name = nx.handle_nxm(args.url)
+            nx.notify("Mod installiert", f"{name} ist drin. Gern geschehen.")
+        except ParamodError as e:
+            nx.notify("Nexus-Download fehlgeschlagen", str(e), error=True)
+            raise
+    elif args.cmd == "nexus":
+        _run_nexus(args)
+    elif args.cmd == "workshop":
+        items = workshop_items()
+        if args.wcmd == "list":
+            titles = workshop_titles([i.name for i in items])
+            if not items:
+                print("Keine Workshop-Abos gefunden.")
+            for i in items:
+                print(f"{i.name}  {titles.get(i.name, '(Titel unbekannt)')}\n    {i}")
+            print("\nAn/Aus: im Spiel unter Hauptmenü → Mods. Kündigen: paramod workshop unsubscribe <ID>")
+        else:
+            if not args.id.isdigit():
+                raise ParamodError("Workshop-IDs sind Zahlen. Siehe 'paramod workshop list'.")
+            open_url(workshop_page(args.id))
+            if args.wcmd == "unsubscribe":
+                print("Steam öffnet die Workshop-Seite. Dort auf „Abonniert“ klicken, dann löscht Steam die "
+                      "Mod selbst. Alternativ im Spiel: Hauptmenü → Mods → Mülleimer.")
     elif args.cmd == "loader":
         if args.lcmd == "status":
             for l in loader_status(gd):
@@ -697,5 +839,65 @@ def _run(args, md, gd) -> None:
             print(f"{LOADERS[args.key]['title']} entfernt (Plugins und Configs bleiben liegen).")
 
 
+def _run_nexus(args) -> None:
+    nx = _nexus()
+    if args.ncmd == "key":
+        if args.remove:
+            nx.set_key(None)
+            print("Nexus-Key gelöscht.")
+            return
+        key = args.key or nx.get_key()
+        if not key:
+            print(f"Kein Key gesetzt. Kostenlos holen (ohne Premium): {nx.KEY_PAGE}\n"
+                  "Dann: paramod nexus key <DEIN-KEY>")
+            return
+        user = nx.validate_key(key)
+        if args.key:
+            nx.set_key(key, user)
+            print(f"Key gespeichert in {nx.KEY_FILE} (nur für dich lesbar).")
+        print(f"Angemeldet als {user.get('name')}, Premium: {'ja' if user.get('is_premium') else 'nein'}.")
+        h = nx.nxm_handler()
+        print(f"nxm://-Handler: {h or 'keiner'}"
+              + ("" if h == nx.NXM_DESKTOP else "  →  'paramod nexus register' für Ein-Klick-Downloads"))
+    elif args.ncmd == "check":
+        res = nx.check_updates(force_all=args.all)
+        if not res:
+            print("Keine Mod ist mit Nexus verknüpft. Über nxm:// installieren, "
+                  "'paramod nexus identify' oder 'paramod nexus link'.")
+        for r in res:
+            mark = "UPDATE" if r["update"] else "aktuell"
+            ver = f"{r['installed'] or '?'} → {r['latest'] or 'neue Datei'}" if r["update"] else (r["installed"] or "")
+            print(f"[{mark:7}] {r['name']}  {ver}")
+        if any(r["update"] for r in res):
+            print("Holen: paramod nexus update <Name>")
+        if nx.rate_limits:
+            print(f"(Nexus-Kontingent heute noch: {nx.rate_limits.get('X-RL-Daily-Remaining', '?')})")
+    elif args.ncmd == "link":
+        info = nx.link_mod(args.name, args.ref)
+        print(f"Verknüpft mit „{info.get('name')}“ (v{info.get('version')}). Nächste Prüfung zeigt, "
+              "ob deine Version veraltet ist.")
+    elif args.ncmd == "identify":
+        names = args.names or [n for n, m in load_state()["mods"].items() if not m.get("nexus")]
+        for n in names:
+            hit = nx.identify(n)
+            print(f"{n}: " + (f"erkannt als „{hit['mod'].get('name')}“" if hit else "nicht erkannt"))
+    elif args.ncmd == "update":
+        url = nx.update_mod(args.name, progress=_cli_progress)
+        if url:
+            open_url(url)
+            print(f"Ohne Premium lädt nur Nexus selbst. Im Browser auf „Mod Manager Download“ klicken:\n  {url}")
+        else:
+            print(f"\n{args.name} aktualisiert.")
+    elif args.ncmd == "register":
+        old = nx.nxm_handler()
+        path = nx.register_nxm_handler()
+        print(f"Eingetragen: {path}")
+        if old and old != nx.NXM_DESKTOP:
+            print(f"Vorher war {old} zuständig. Zurück: xdg-mime default {old} x-scheme-handler/nxm")
+
+
 if __name__ == "__main__":
+    # Als Skript gestartet heißt das Modul "__main__". Damit paramod_nexus/paramod_gui beim
+    # "import paramod" dasselbe Modul (und dieselben Fehlerklassen) bekommen, hier eintragen.
+    sys.modules.setdefault("paramod", sys.modules[__name__])
     main()

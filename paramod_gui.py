@@ -13,11 +13,12 @@ import sys
 import threading
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter import font as tkfont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
+import paramod_nexus as nx  # noqa: E402
 
 # Farben: dunkel, ruhig, ein Akzent. Mehr Design passt nicht in die Standardbibliothek.
 BG = "#16181d"
@@ -45,7 +46,7 @@ class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("paramod – Paralives Mod Manager")
-        self.geometry("980x680")
+        self.geometry("980x780")
         self.minsize(760, 560)
         self.configure(bg=BG)
         self._jobs: queue.Queue = queue.Queue()
@@ -53,7 +54,10 @@ class App(tk.Tk):
         self._style()
         self._build()
         self.after(100, self._poll)
+        self._state_mtime = self._mtime()
+        self.after(2000, self._watch_state)
         self.refresh()
+        self.after(300, self._fetch_workshop_titles)
 
     # ------------------------------------------------------------------ Stil
     def _style(self) -> None:
@@ -151,17 +155,19 @@ class App(tk.Tk):
         self.tree = ttk.Treeview(wrap, columns=cols, show="headings", selectmode="extended")
         for c, title, w, stretch in (("status", "", 36, False), ("name", "Name", 340, True),
                                      ("kind", "Typ", 140, False), ("version", "Version", 90, False),
-                                     ("update", "Update-Quelle", 200, True)):
+                                     ("update", "Quelle / Update", 220, True)):
             self.tree.heading(c, text=title, anchor="w")
             self.tree.column(c, width=w, stretch=stretch, anchor="w")
         self.tree.tag_configure("off", foreground=MUTED)
         self.tree.tag_configure("ws", foreground=MUTED)
+        self.tree.tag_configure("upd", foreground=WARN)
         sb = ttk.Scrollbar(wrap, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_buttons())
         self.tree.bind("<Double-1>", lambda e: self.toggle_selected())
+        self.tree.bind("<Button-3>", self._context_menu)
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
 
         self.empty_hint = ttk.Label(wrap, style="CardMuted.TLabel", justify="center",
@@ -174,11 +180,17 @@ class App(tk.Tk):
         self.btn_toggle.pack(side="left")
         self.btn_remove = ttk.Button(bar, text="Entfernen", command=self.remove_selected)
         self.btn_remove.pack(side="left", padx=6)
+        self.btn_web = ttk.Button(bar, text="Seite öffnen", command=self.open_selected_page)
+        self.btn_web.pack(side="left", padx=(0, 6))
         ttk.Button(bar, text="Mods-Ordner öffnen", command=self.open_mods_dir).pack(side="left")
-        # Platz für Phase 2: Nexus (nxm://) und CurseForge. Absichtlich sichtbar, aber aus.
-        self.btn_updates = ttk.Button(bar, text="Nach Updates suchen", state="disabled")
+        self.btn_updates = ttk.Button(bar, text="Nach Updates suchen", command=self.check_updates)
         self.btn_updates.pack(side="right")
-        ttk.Label(bar, text="kommt mit Nexus/CurseForge  ", style="Muted.TLabel").pack(side="right")
+        self.btn_get_update = ttk.Button(bar, text="Update holen", style="Accent.TButton",
+                                         command=self.get_updates)
+        self.btn_get_update.pack(side="right", padx=6)
+
+        self.menu = tk.Menu(self, tearoff=0, bg=SURFACE, fg=TEXT, activebackground=SURFACE_HI,
+                            activeforeground=TEXT, bd=0)
         return page
 
     def refresh(self) -> None:
@@ -192,9 +204,22 @@ class App(tk.Tk):
         for m in mods:
             dot = "●" if m["enabled"] else "○"
             tags = ("ws",) if m["workshop"] else (() if m["enabled"] else ("off",))
-            upd = m["update_url"] or ("Steam" if m["workshop"] else "—")
+            label = m["name"]
+            if m["workshop"]:
+                dot = "◆"
+                label = f"{m['title'] or 'Workshop-Item'}  ·  {m['workshop_id']}"
+                upd = "Steam Workshop (Steam updatet)"
+            elif m["nexus"]:
+                latest = m["nexus"].get("latest")
+                if latest:
+                    upd = f"Nexus · Update: {latest.get('version') or 'neue Datei'}"
+                    tags = tags + ("upd",)
+                else:
+                    upd = "Nexus · aktuell" if m["nexus"].get("checked_at") else "Nexus · noch nicht geprüft"
+            else:
+                upd = m["update_url"] or "—"
             self.tree.insert("", "end", iid=m["name"], tags=tags,
-                             values=(dot, m["name"], KIND_LABEL.get(m["kind"], m["kind"]),
+                             values=(dot, label, KIND_LABEL.get(m["kind"], m["kind"]),
                                      m["version"] or "", upd))
         if mods:
             self.empty_hint.place_forget()
@@ -207,10 +232,25 @@ class App(tk.Tk):
         return [self._mods[i] for i in self.tree.selection() if i in self._mods]
 
     def _update_buttons(self) -> None:
-        sel = [m for m in self._selected() if not m["workshop"]]
+        allsel = self._selected()
+        sel = [m for m in allsel if not m["workshop"]]
+        ws = [m for m in allsel if m["workshop"]]
         toggable = [m for m in sel if m["kind"] != "framework"]
-        self.btn_toggle.configure(state="normal" if toggable and not self._busy else "disabled")
-        self.btn_remove.configure(state="normal" if sel and not self._busy else "disabled")
+        idle = not self._busy
+        self.btn_toggle.configure(state="normal" if (toggable or ws) and idle else "disabled")
+        # Nur Workshop markiert: „Entfernen“ heißt dort „Abo kündigen“, weil Steam die Dateien besitzt.
+        self.btn_remove.configure(text="Abo kündigen…" if ws and not sel else "Entfernen",
+                                  state="normal" if allsel and idle else "disabled")
+        self.btn_web.configure(state="normal" if len(allsel) == 1 and (allsel[0]["workshop"] or allsel[0]["nexus"]
+                                                                        or allsel[0]["update_url"])
+                               else "disabled")
+        has_upd = any((m["nexus"] or {}).get("latest") for m in self._mods.values())
+        self.btn_get_update.configure(state="normal" if has_upd and idle else "disabled")
+        if has_upd:
+            self.btn_get_update.pack(side="right", padx=6)
+        else:
+            self.btn_get_update.pack_forget()
+        self.btn_updates.configure(state="normal" if idle else "disabled")
 
     def install_mod(self) -> None:
         path = filedialog.askopenfilename(
@@ -219,19 +259,38 @@ class App(tk.Tk):
         if not path:
             return
         self._run(f"Installiere {Path(path).name} …",
-                  lambda: pm.install_mod(path, progress=self._progress),
+                  lambda: self._install_and_identify(path),
                   done=lambda name: f"Installiert: {name}",
                   on_error=lambda e: self._maybe_force(path, e))
+
+    def _install_and_identify(self, path: str, force: bool = False) -> str:
+        name = pm.install_mod(path, force=force, progress=self._progress)
+        if nx.get_key():
+            try:  # Zip von Nexus? Dann gleich verknüpfen, damit Updates gefunden werden.
+                hit = nx.identify(name)
+                if hit:
+                    return f"{name} (bei Nexus erkannt: {hit['mod'].get('name')})"
+            except pm.ParamodError:
+                pass
+        return name
 
     def _maybe_force(self, path: str, err: Exception) -> bool:
         if "gibt's schon" in str(err) and messagebox.askyesno(
                 "Schon da", f"{err}\n\nÜberschreiben?", parent=self):
-            self._run("Überschreibe …", lambda: pm.install_mod(path, force=True, progress=self._progress),
+            self._run("Überschreibe …", lambda: self._install_and_identify(path, force=True),
                       done=lambda name: f"Aktualisiert: {name}")
             return True
         return False
 
     def toggle_selected(self) -> None:
+        if any(m["workshop"] for m in self._selected()):
+            messagebox.showinfo(
+                "Workshop-Mods an/aus",
+                "Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
+                "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, "
+                "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
+                "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.",
+                parent=self)
         sel = [m for m in self._selected() if not m["workshop"] and m["kind"] != "framework"]
         if not sel:
             return
@@ -245,6 +304,9 @@ class App(tk.Tk):
         self.status.set("; ".join(errors) if errors else f"{len(sel)} Mod(s) umgeschaltet.")
 
     def remove_selected(self) -> None:
+        ws = [m for m in self._selected() if m["workshop"]]
+        if ws:
+            self.unsubscribe(ws)
         sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:
             return
@@ -257,6 +319,132 @@ class App(tk.Tk):
             pm.remove_mod(m["name"])
         self.refresh()
         self.status.set(f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
+
+    def unsubscribe(self, items: list[dict]) -> None:
+        names = "\n".join(f"• {m['title'] or m['workshop_id']}" for m in items[:8])
+        if not messagebox.askokcancel(
+                "Workshop-Abo kündigen",
+                f"{names}\n\nLöschen geht bei Workshop-Mods nur über das Abo: Ich öffne die Workshop-Seite "
+                "im Steam-Client, dort auf „Abonniert“ klicken. Steam löscht die Dateien dann selbst.\n"
+                "(Oder im Spiel: Hauptmenü → Mods → Mülleimer, das kündigt auch.)",
+                parent=self):
+            return
+        for m in items[:8]:  # mehr Tabs auf einmal will niemand
+            pm.open_url(pm.workshop_page(m["workshop_id"]))
+        self.status.set("Steam öffnet die Workshop-Seite(n). Kündigen musst du dort selbst klicken.")
+
+    def open_selected_page(self) -> None:
+        sel = self._selected()
+        if len(sel) != 1:
+            return
+        m = sel[0]
+        if m["workshop"]:
+            pm.open_url(pm.workshop_page(m["workshop_id"]))
+        elif m["nexus"]:
+            pm.open_url(nx.mod_page(m["nexus"]["mod_id"]))
+        elif m["update_url"]:
+            pm.open_url(m["update_url"])
+
+    def _context_menu(self, event) -> None:
+        row = self.tree.identify_row(event.y)
+        if not row:
+            return
+        if row not in self.tree.selection():
+            self.tree.selection_set(row)
+        m = self._mods.get(row)
+        if not m:
+            return
+        self.menu.delete(0, "end")
+        if m["workshop"]:
+            self.menu.add_command(label="Workshop-Seite öffnen", command=self.open_selected_page)
+            self.menu.add_command(label="Ordner öffnen", command=lambda: open_path(Path(m["path"])))
+            self.menu.add_command(label="An / Aus …", command=self.toggle_selected)
+            self.menu.add_command(label="Abo kündigen …", command=lambda: self.unsubscribe([m]))
+        else:
+            if m["kind"] != "framework":
+                self.menu.add_command(label="An / Aus", command=self.toggle_selected)
+            if m["nexus"]:
+                self.menu.add_command(label="Nexus-Seite öffnen", command=self.open_selected_page)
+                if m["nexus"].get("latest"):
+                    self.menu.add_command(label="Update holen", command=lambda: self.get_updates([m]))
+                self.menu.add_command(label="Nexus-Verknüpfung ändern …", command=lambda: self.link_nexus(m))
+            else:
+                self.menu.add_command(label="Mit Nexus verknüpfen …", command=lambda: self.link_nexus(m))
+            self.menu.add_separator()
+            self.menu.add_command(label="Entfernen …", command=self.remove_selected)
+        self.menu.tk_popup(event.x_root, event.y_root)
+
+    # ------------------------------------------------------------------ Nexus
+    def _need_key(self) -> bool:
+        if nx.get_key():
+            return False
+        if messagebox.askyesno("Nexus-API-Key fehlt",
+                               "Für Nexus braucht paramod deinen persönlichen API-Key (kostenlos, "
+                               "kein Premium nötig). Zu den Einstellungen?", parent=self):
+            self.show("settings")
+        return True
+
+    def link_nexus(self, m: dict) -> None:
+        if self._need_key():
+            return
+        ref = simpledialog.askstring("Mit Nexus verknüpfen",
+                                     f"Nexus-Link oder Mod-ID für „{m['name']}“:\n"
+                                     "z. B. https://www.nexusmods.com/paralives/mods/123", parent=self)
+        if ref:
+            self._run("Frage Nexus …", lambda: nx.link_mod(m["name"], ref),
+                      done=lambda info: f"Verknüpft mit „{info.get('name')}“. Jetzt „Nach Updates suchen“.")
+
+    def check_updates(self) -> None:
+        if self._need_key():
+            return
+
+        def job():
+            for n, meta in pm.load_state()["mods"].items():  # Zips von Nexus nachträglich erkennen
+                if not meta.get("nexus") and meta.get("source"):
+                    try:
+                        nx.identify(n)
+                    except pm.ParamodError:
+                        pass
+            return nx.check_updates(progress=self._progress)
+
+        def done(res):
+            if not res:
+                return ("Keine Mod mit Nexus verknüpft. Über „Mod Manager Download“ installieren oder "
+                        "Rechtsklick → Mit Nexus verknüpfen.")
+            n = sum(r["update"] for r in res)
+            left = nx.rate_limits.get("X-RL-Daily-Remaining")
+            return (f"{n} Update(s) gefunden." if n else f"Alle {len(res)} Nexus-Mods aktuell. Langweilig.") + \
+                (f"  (Nexus-Kontingent heute: {left})" if left is not None else "")
+        self._run("Suche Updates bei Nexus …", job, done=done)
+
+    def get_updates(self, items: list[dict] | None = None) -> None:
+        todo = items or [m for m in self._mods.values() if (m["nexus"] or {}).get("latest")]
+        if not todo:
+            return
+        if nx.is_premium():
+            self._run("Lade Updates …", lambda: [nx.update_mod(m["name"], self._progress) for m in todo],
+                      done=lambda _: f"{len(todo)} Mod(s) aktualisiert.")
+            return
+        if nx.nxm_handler() != nx.NXM_DESKTOP and messagebox.askyesno(
+                "nxm-Links", "paramod ist noch nicht als Öffner für „Mod Manager Download“-Links "
+                "eingetragen. Jetzt eintragen?", parent=self):
+            self._register_nxm()
+        for m in todo[:8]:
+            pm.open_url(nx.update_mod(m["name"]))
+        self.status.set("Ohne Premium lädt nur Nexus selbst: im Browser „Mod Manager Download“ klicken, "
+                        "paramod installiert dann automatisch.")
+
+    def _register_nxm(self) -> None:
+        try:
+            old = nx.nxm_handler()
+            nx.register_nxm_handler()
+            msg = "paramod öffnet jetzt nxm://-Links."
+            if old and old != nx.NXM_DESKTOP:
+                msg += f" Vorher war {old} zuständig."
+            self.status.set(msg)
+        except pm.ParamodError as e:
+            messagebox.showerror("Hat nicht geklappt", str(e), parent=self)
+        self._update_nexus_card()
 
     def open_mods_dir(self) -> None:
         d = pm.find_mods_dir()
@@ -382,6 +570,27 @@ class App(tk.Tk):
         ttk.Button(c, text="Speichern", style="Accent.TButton", command=self._save_settings
                    ).grid(row=4, column=2, sticky="e", pady=(10, 0))
 
+        n = self._card(page)
+        n.columnconfigure(1, weight=1)
+        ttk.Label(n, text="Nexus Mods", style="H2.TLabel").grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(n, style="CardMuted.TLabel", wraplength=860, justify="left",
+                  text="Persönlicher API-Key (kostenlos, ohne Premium) für die Update-Prüfung. Liegt nur "
+                       f"lokal in {nx.KEY_FILE} (nur für dich lesbar), nie im Repo. Downloads ohne Premium: "
+                       "auf Nexus „Mod Manager Download“ klicken, paramod übernimmt den nxm://-Link."
+                  ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
+        ttk.Label(n, text="API-Key", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 12))
+        self.key_var = tk.StringVar(value=nx.get_key() or "")
+        ttk.Entry(n, textvariable=self.key_var, show="•").grid(row=2, column=1, sticky="we", pady=4)
+        kb = ttk.Frame(n, style="Card.TFrame")
+        kb.grid(row=2, column=2, padx=(8, 0))
+        ttk.Button(kb, text="Key holen", command=lambda: pm.open_url(nx.KEY_PAGE)).pack(side="left", padx=(0, 6))
+        ttk.Button(kb, text="Prüfen & speichern", style="Accent.TButton", command=self._save_key).pack(side="left")
+        self.nexus_lbl = ttk.Label(n, style="CardMuted.TLabel", justify="left")
+        self.nexus_lbl.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        self.btn_nxm = ttk.Button(n, text="Als nxm://-Handler eintragen", command=self._register_nxm)
+        self.btn_nxm.grid(row=3, column=2, sticky="e", pady=(8, 0))
+        self._update_nexus_card()
+
         info = self._card(page)
         self.detect_lbl = ttk.Label(info, style="CardMuted.TLabel", justify="left", wraplength=880)
         self.detect_lbl.pack(anchor="w", fill="x")
@@ -391,6 +600,35 @@ class App(tk.Tk):
         ttk.Button(ob, text="Spielordner öffnen", command=self._open_game).pack(side="left")
         self._update_detect()
         return page
+
+    def _save_key(self) -> None:
+        key = self.key_var.get().strip()
+        if not key:
+            nx.set_key(None)
+            self._update_nexus_card()
+            self.status.set("Nexus-Key gelöscht.")
+            return
+
+        def job():
+            user = nx.validate_key(key)
+            nx.set_key(key, user)
+            return user
+        self._run("Prüfe Key bei Nexus …", job,
+                  done=lambda u: f"Key passt: {u.get('name')}, Premium: {'ja' if u.get('is_premium') else 'nein'}.")
+
+    def _update_nexus_card(self) -> None:
+        meta = nx._key_meta()
+        if nx.get_key():
+            who = f"Angemeldet als {meta.get('user')}" if meta.get("user") else "Key gesetzt (noch nicht geprüft)"
+            prem = " · Premium" if meta.get("is_premium") else " · ohne Premium"
+            line1 = who + (prem if meta.get("user") else "")
+        else:
+            line1 = "Kein Key gesetzt."
+        h = nx.nxm_handler()
+        ok = h == nx.NXM_DESKTOP
+        line2 = "nxm://-Links: " + ("paramod ✓" if ok else (f"gehen an {h}" if h else "kein Programm eingetragen"))
+        self.nexus_lbl.configure(text=f"{line1}\n{line2}")
+        self.btn_nxm.configure(text="Neu eintragen" if ok else "Als nxm://-Handler eintragen")
 
     def _pick_dir(self, var: tk.StringVar) -> None:
         d = filedialog.askdirectory(initialdir=var.get() or str(Path.home()), parent=self)
@@ -416,6 +654,27 @@ class App(tk.Tk):
                                        f"  Spielordner: {pm.find_game_dir() or '—'}\n"
                                        f"  Steam-Bibliotheken:\n{libs}\n"
                                        f"  paramod-Daten: {pm.STATE_DIR}")
+
+    def _mtime(self) -> float:
+        try:
+            return pm.STATE_FILE.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def _watch_state(self) -> None:
+        """nxm-Downloads laufen in einem eigenen Prozess (vom Browser gestartet). Liste nachziehen."""
+        m = self._mtime()
+        if m != self._state_mtime:
+            self._state_mtime = m
+            if not self._busy:
+                self.refresh()
+        self.after(2000, self._watch_state)
+
+    def _fetch_workshop_titles(self) -> None:
+        ids = [m["workshop_id"] for m in self._mods.values() if m["workshop"] and not m["title"]]
+        if ids:
+            threading.Thread(target=lambda: pm.workshop_titles(ids), daemon=True).start()
+            # Ergebnis landet in state.json, _watch_state zeichnet dann neu.
 
     # ------------------------------------------------------------------ Hintergrund-Jobs
     def _run(self, msg: str, fn, done=None, on_error=None) -> None:
@@ -455,6 +714,7 @@ class App(tk.Tk):
                 if kind == "ok":
                     self.status.set(cb(val) if cb else "Fertig.")
                     self.refresh()
+                    self._update_nexus_card()
                 else:
                     self.refresh()
                     if not (cb and cb(val)):
