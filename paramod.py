@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -311,11 +311,22 @@ def _merge_into(src: Path, dest: Path, skip: set[str] = frozenset()) -> list[str
     return written
 
 
+def safe_url(url: str) -> str:
+    """Leerzeichen & Co. im Pfad/Query maskieren. Nexus liefert Links wie
+    …/183/DishSoap 3470976687741406206.Mod-183-1-….zip?expires=… – urllib nimmt die nicht.
+    Schon maskierte %XX bleiben, Query-Trennzeichen auch."""
+    parts = urllib.parse.urlsplit(url.strip())
+    path = urllib.parse.quote(parts.path, safe="/%:@!$&'()*+,;=~")
+    query = urllib.parse.quote(parts.query, safe="=&%/:@!$'()*+,;?~")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, parts.fragment))
+
+
 def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: str | None = None,
              headers: dict | None = None) -> Path:
     """Datei laden. progress(gelesen, gesamt) wird optional aufgerufen.
     headers: zusätzliche Header, z. B. der CurseForge-Key für deren CDN."""
     dest_dir.mkdir(parents=True, exist_ok=True)
+    url = safe_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     if not filename:  # CDN-Links haben Query-Strings, die gehören nicht in den Dateinamen
         filename = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
@@ -1008,11 +1019,13 @@ def _run(args, md, gd) -> None:
         if send_to_gui(f"nxm {args.url.strip()}"):
             return
         nx = _nexus()
+        nx.log("Link erhalten (ohne GUI)", args.url.strip().split("?")[0])
         try:
             name = nx.handle_nxm(args.url)
             nx.notify("Mod installiert", f"{name} ist drin. Gern geschehen.")
-        except ParamodError as e:
-            nx.notify("Nexus-Download fehlgeschlagen", str(e), error=True)
+        except Exception as e:  # auch urllib-/OS-Fehler, nicht nur unsere eigenen
+            nx.notify("Nexus-Download fehlgeschlagen",
+                      str(e) if isinstance(e, ParamodError) else f"{type(e).__name__}: {e}", error=True)
             raise
     elif args.cmd == "nexus":
         _run_nexus(args)

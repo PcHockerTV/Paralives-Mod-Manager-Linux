@@ -83,7 +83,7 @@ def _cached_download(url: str) -> Path | None:
     if dest.is_file() and dest.stat().st_size:
         return dest
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    req = urllib.request.Request(url, headers={"User-Agent": pm.USER_AGENT})
+    req = urllib.request.Request(pm.safe_url(url), headers={"User-Agent": pm.USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             data = r.read(MAX_BYTES + 1)
