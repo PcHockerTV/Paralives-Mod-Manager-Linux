@@ -1914,12 +1914,22 @@ class MainWindow(QMainWindow):
         try:
             link = nx.parse_nxm(url)
         except pm.ParamodError as e:
+            nx.log("Nexus-Link unbrauchbar", str(e), error=True)
             self.say(f"Fehler: {e}")
             QMessageBox.critical(self, "Nexus-Link unbrauchbar", str(e))
             QTimer.singleShot(0, self._pump_nxm)
             return
         msg = f"Lade Nexus-Mod {link['mod_id']} …" + (f"  ({rest} weitere warten)" if rest else "")
-        self._run(msg, lambda: nx.handle_nxm(url, self._progress),
+        def job():
+            nx.log("Link erhalten", url.split("?")[0])
+            try:
+                name = nx.handle_nxm(url, self._progress)
+            except Exception as e:  # noqa: BLE001
+                nx.log("Nexus-Download fehlgeschlagen", f"{type(e).__name__}: {e}", error=True)
+                raise
+            nx.log("Mod installiert", name)
+            return name
+        self._run(msg, job,
                   done=lambda name: f"„{name}“ von Nexus installiert. Nächste?")
 
     def closeEvent(self, event) -> None:  # noqa: N802

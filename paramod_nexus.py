@@ -455,15 +455,19 @@ def register_nxm_handler() -> Path:
     return desktop
 
 
-def notify(title: str, body: str, error: bool = False) -> None:
-    """Desktop-Benachrichtigung, weil ein vom Browser gestarteter Handler kein Terminal hat."""
-    log = pm.STATE_DIR / "nxm.log"
+def log(title: str, body: str, error: bool = False) -> None:
+    """Eine Zeile nach ~/.local/share/paramod/nxm.log – egal ob GUI oder Browser-Handler."""
     try:
         pm.STATE_DIR.mkdir(parents=True, exist_ok=True)
-        with open(log, "a") as fh:
+        with open(pm.STATE_DIR / "nxm.log", "a") as fh:
             fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {'FEHLER ' if error else ''}{title}: {body}\n")
     except OSError:
         pass
+
+
+def notify(title: str, body: str, error: bool = False) -> None:
+    """Desktop-Benachrichtigung, weil ein vom Browser gestarteter Handler kein Terminal hat."""
+    log(title, body, error)
     if shutil.which("notify-send"):
         try:  # hängt notify-send (kein Benachrichtigungsdienst), soll die Installation nicht als Fehler enden
             subprocess.run(["notify-send", "-a", "paramod", "-i",
