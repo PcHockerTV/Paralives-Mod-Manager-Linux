@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -187,7 +187,9 @@ def workshop_titles(ids: list[str], refresh: bool = False) -> dict[str, str]:
     Netz weg? Dann eben IDs statt Namen, die Welt geht davon nicht unter."""
     state = load_state()
     cache = state.setdefault("workshop_titles", {})
-    missing = [i for i in ids if refresh or i not in cache]
+    previews = state.setdefault("workshop_previews", {})
+    # Ein Aufruf liefert Titel UND Vorschaubild-URL, also beides auf einmal cachen.
+    missing = [i for i in ids if refresh or i not in cache or i not in previews]
     if missing:
         form = {"itemcount": str(len(missing))}
         form.update({f"publishedfileids[{n}]": i for n, i in enumerate(missing)})
@@ -200,6 +202,7 @@ def workshop_titles(ids: list[str], refresh: bool = False) -> dict[str, str]:
             for d in details:
                 if d.get("title"):
                     cache[str(d["publishedfileid"])] = d["title"]
+                previews[str(d["publishedfileid"])] = d.get("preview_url") or ""
             save_state(state)
         except Exception:  # noqa: BLE001
             pass
@@ -707,7 +710,8 @@ def main(argv=None) -> None:
                    ("unsubscribe", "Workshop-Seite öffnen, dort „Abonniert“ anklicken = kündigen")):
         wsub.add_parser(cmd, help=h).add_argument("id")
     sub.add_parser("where", help="Erkannte Pfade anzeigen")
-    sub.add_parser("gui", help="Grafische Oberfläche starten")
+    gp = sub.add_parser("gui", help="Grafische Oberfläche starten")
+    gp.add_argument("--tk", action="store_true", help="schlichte Tkinter-Oberfläche statt Qt erzwingen")
 
     lp = sub.add_parser("loader", help="BepInEx & Abhängigkeiten verwalten")
     lsub = lp.add_subparsers(dest="lcmd", required=True)
@@ -779,10 +783,21 @@ def _run(args, md, gd) -> None:
         print(f"Deaktiviert:  {DISABLED_DIR}")
         print(f"State-Datei:  {STATE_FILE}")
     elif args.cmd == "gui":
+        # Erst die Qt-Oberfläche (Glas-Look, Vorschaubilder). Ohne PySide6 die alte Tkinter-GUI.
+        if not args.tk and os.environ.get("PARAMOD_GUI", "").lower() != "tk":
+            try:
+                import paramod_qt
+            except ImportError as e:
+                print(f"Hinweis: Qt-Oberfläche nicht verfügbar ({e}). Nehme die schlichte Tkinter-GUI.\n"
+                      "  Für den Glas-Look: ./install.sh erneut ausführen oder PySide6 installieren "
+                      "(python3-pyside6 bzw. pyside6).", file=sys.stderr)
+            else:
+                paramod_qt.main()
+                return
         try:
             import paramod_gui
         except ImportError as e:
-            raise ParamodError(f"GUI geht nicht ({e}). Tkinter fehlt vermutlich: "
+            raise ParamodError(f"GUI geht nicht ({e}). Weder PySide6 noch Tkinter da: "
                                "python3-tk (Debian/Ubuntu), python3-tkinter (Fedora), tk (Arch).")
         paramod_gui.main()
     elif args.cmd == "nxm":

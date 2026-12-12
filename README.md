@@ -4,7 +4,8 @@
 > [Paralives](https://store.steampowered.com/app/1118520/Paralives/) running via Steam/Proton.
 > It finds the game's mod folder inside the Proton prefix, installs/enables/disables/removes mods,
 > installs BepInEx 5 and the BepInEx Configuration Manager straight from their official GitHub releases
-> (pulled in automatically when a script mod needs them), comes with a simple GUI (Tkinter),
+> (pulled in automatically when a script mod needs them), comes with a Qt GUI (PySide6) in a frosted-glass
+> style with mod preview images (falls back to a plain Tkinter GUI),
 > checks for mod updates via the official **Nexus Mods** API (free personal API key, no Premium needed)
 > and handles Nexus "Mod Manager Download" (`nxm://`) links on Linux. CurseForge support is planned.
 > Steam Workshop subscriptions are shown with their titles; unsubscribing opens the item in the Steam client.
@@ -22,7 +23,8 @@
 Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief im Wine-Prefix.
 `paramod` nimmt dir die Sucherei ab: mit schlichter Oberfläche oder von der Kommandozeile aus.
 
-**Status:** früher Prototyp. Python 3.9+, keine pip-Abhängigkeiten.
+**Status:** früher Prototyp. Python 3.9+. Der Kern braucht nur die Standardbibliothek, die schicke
+Oberfläche braucht PySide6 (holt `install.sh` automatisch).
 
 ![Mods](docs/screenshot-mods.png)
 
@@ -35,21 +37,38 @@ cd Paralives-Mod-Manager-Linux
 paramod gui
 ```
 
-Die GUI braucht Tkinter. Ist meistens dabei, sonst:
-`sudo apt install python3-tk` (Debian/Ubuntu/Mint), `sudo dnf install python3-tkinter` (Fedora),
-`sudo pacman -S tk` (Arch/Manjaro). Ohne Installation geht auch `./paramod_gui.py` direkt aus dem Ordner.
-Entfernen: `./install.sh --remove`.
+Die Oberfläche läuft mit **Qt (PySide6)**. `install.sh` nimmt PySide6 vom System, wenn es da ist
+(`python3-pyside6.qtwidgets` auf Debian 13/neueren Ubuntus, `python3-pyside6` auf Fedora, `pyside6` auf
+Arch/SteamOS), sonst legt es eine eigene venv unter `~/.local/share/paramod/app/venv` an (kein sudo,
+ca. 100–200 MB, ja, Qt ist nicht klein). Ohne Qt: `./install.sh --no-qt`, dann startet die alte, schlichte
+Tkinter-GUI (`paramod gui --tk` erzwingt sie auch). Entfernen: `./install.sh --remove`.
 
 ## Oberfläche
-- **Mods:** Liste aller Mods, Script-Mods und Workshop-Abos (mit Titel). Doppelklick schaltet an/aus,
+Glas-Optik im Stil von „Liquid Glass“ (nur der Stil, keine Apple-Grafiken): milchige, abgerundete Flächen
+über einem weichgezeichneten Farbverlauf. Die Unschärfe rechnet paramod selbst, sieht also überall gleich aus.
+Wer will, schaltet unter Einstellungen → Aussehen „Echter Durchblick“ ein: dann scheint der Desktop durch,
+unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
+
+- **Mods:** Liste aller Mods, Script-Mods und Workshop-Abos (mit Titel) mit **Vorschaubild**, rechts ein
+  Detailbereich mit großem Bild. Doppelklick schaltet an/aus,
   „Mod installieren“ nimmt Zip, Ordner, `.paralives` oder `.dll`. Rechtsklick: Nexus-Seite, mit Nexus
-  verknüpfen, Update holen, bei Workshop-Mods „Abo kündigen“. „Nach Updates suchen“ fragt Nexus.
+  verknüpfen, Update holen, bei Workshop-Mods „Abo kündigen“. „Updates prüfen“ fragt Nexus.
 - **Loader:** BepInEx und Configuration Manager mit einem Klick installieren/aktualisieren/entfernen
   („Alles Empfohlene installieren“), dazu ein Check, ob die Steam-Startoption gesetzt ist (mit Kopier-Knopf).
 - **Einstellungen:** Pfade überschreiben, falls die Erkennung danebenliegt. Nexus-API-Key eintragen
   und paramod als Öffner für `nxm://`-Links eintragen.
 
-![Nexus](docs/screenshot-nexus.png)
+### Vorschaubilder
+Woher, in dieser Reihenfolge:
+1. **Lokal** aus dem Mod-Ordner: `preview.*`, `thumbnail.*`, `icon.*`, `cover.*`, `banner.*` … (PNG, JPG,
+   GIF, WebP, bis zwei Ordner tief), sonst das erstbeste Bild. Eigenes Bild gewünscht? `preview.png` reinlegen.
+2. **Nexus:** das Titelbild der Mod (`picture_url`), braucht den API-Key, wird einmal geholt und gemerkt.
+3. **Steam Workshop:** das Vorschaubild des Items (öffentliche Steam-API, kommt mit dem Titel in einer Anfrage).
+
+Kein Bild? Dann gibt's eine Farbfläche mit Anfangsbuchstaben. Heruntergeladene Bilder liegen in
+`~/.cache/paramod/previews`. Rechtsklick → „Vorschaubild neu suchen“ holt es erneut.
+
+![Einstellungen](docs/screenshot-nexus.png)
 
 ![Loader](docs/screenshot-loader.png)
 
@@ -88,7 +107,7 @@ paramod workshop unsubscribe <ID>     # Workshop-Seite im Steam-Client öffnen, 
    Programm zuständig ist; sonst Knopf in den Einstellungen oder `paramod nexus register`).
 3. Auf Nexus bei einer Paralives-Mod **„Mod Manager Download“** klicken. Der Browser übergibt den Link,
    paramod lädt die Datei über die offizielle API, installiert sie und merkt sich Mod- und Datei-ID.
-4. **Nach Updates suchen** prüft alle verknüpften Mods. Sparsam: erst eine Anfrage `updated.json` für das
+4. **Updates prüfen** prüft alle verknüpften Mods. Sparsam: erst eine Anfrage `updated.json` für das
    ganze Spiel, dann `files.json` nur für Mods, die sich seitdem geändert haben. Nexus erlaubt
    20.000 Anfragen pro Tag, das reicht für ein paar Mods. Großzügig geschätzt.
 5. **Update holen** öffnet ohne Premium die Dateiseite: dort wieder „Mod Manager Download“ klicken,
@@ -177,7 +196,8 @@ Grundsätze:
 - CurseForge-Updates (wartet auf den API-Key).
 - Workshop-Mods direkt an/aus schalten (Speicherort im Spiel unbekannt, siehe oben).
 - Nexus-Login per SSO statt API-Key (braucht eine bei Nexus registrierte App, kommt bei einer öffentlichen Version).
-- Drag & Drop in die GUI (Tkinter kann das nicht ohne Zusatzpaket).
+- Drag & Drop in die GUI (mit Qt jetzt machbar, nur noch nicht gebaut).
+- Vorschaubilder für CurseForge-Mods (kommt mit dem API-Key).
 
 ## Mitmachen
 Bugs, falsche Pfade, kaputte Mods: bitte als [Issue](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/issues) melden.
