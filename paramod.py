@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.5.3"
+__version__ = "0.6.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
