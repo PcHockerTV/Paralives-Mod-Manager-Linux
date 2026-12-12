@@ -8,7 +8,11 @@ Stand 12/2026 (offizielle CurseForge-API, https://docs.curseforge.com/rest-api):
   * Seit 16.07.2026 will auch der Download-Server (edge.forgecdn.net) den Key sehen.
   * Webseite auslesen („Scraping“) ist bei CurseForge ausdrücklich verboten. paramod tut das nicht.
   * Autoren können Downloads außerhalb von CurseForge verbieten (allowModDistribution = false,
-    downloadUrl = null). Dann öffnet paramod nur die Mod-Seite, statt drumherum zu tricksen.
+    downloadUrl = null). Dann öffnet paramod nur die Mod-Seite, statt drumherum zu tricksen
+    (kein /download-url-Umweg, keine selbst gebauten CDN-Links).
+  * paramod re-hostet und spiegelt nichts: Dateien kommen nur direkt von CurseForge-Servern
+    (api.curseforge.com / *.forgecdn.net), damit sie in die Download-Statistik der Autoren zählen.
+  * Zu jeder Mod zeigt paramod Autor und Link zur Original-Seite auf CurseForge.
 
 Die Paralives-Spiel-ID wird einmal per /v1/games anhand des Slugs „paralives“ gesucht und gemerkt.
 Wer sie schon kennt, kann sie mit PARAMOD_CURSEFORGE_GAME_ID erzwingen.
@@ -200,11 +204,22 @@ def description(mod_id: int) -> str:
 
 # --------------------------------------------------------------------------- Installieren
 
+def is_curseforge_host(url: str) -> bool:
+    """Nur https und nur CurseForge-eigene Server (API bzw. forgecdn.net). paramod spiegelt nichts."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and (host in KEY_HOSTS or host.endswith(".forgecdn.net"))
+
+
+def authors(mod: dict) -> str | None:
+    return ", ".join(a.get("name", "") for a in (mod.get("authors") or []) if a.get("name")) or None
+
+
 def _download(url: str, filename: str, progress=None):
-    host = urllib.parse.urlsplit(url).hostname or ""
-    # Key nur an CurseForge-eigene Hosts schicken, nirgendwo sonst hin.
-    headers = {"x-api-key": get_key()} if host in KEY_HOSTS or host.endswith(".forgecdn.net") else None
-    return pm.download(url, progress=progress, filename=filename, headers=headers)
+    if not is_curseforge_host(url):
+        raise CurseForgeError("Downloads kommen nur direkt von CurseForge-Servern.")
+    # Key nur an CurseForge-eigene Hosts schicken, nirgendwo sonst hin (oben geprüft).
+    return pm.download(url, progress=progress, filename=filename, headers={"x-api-key": get_key()})
 
 
 def installed() -> dict[str, dict]:
@@ -226,15 +241,15 @@ def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
          else newest_file(files))
     if not f:
         raise CurseForgeError(f"„{mod.get('name')}“ hat keine ladbare Datei.")
+    # downloadUrl = null heißt bei CurseForge: Autor will keine Fremd-Downloads. Kein Umweg über
+    # /download-url oder selbst gebaute CDN-Links, sondern Seite öffnen. Punkt.
     dl = f.get("downloadUrl")
-    if not dl:
-        try:
-            dl = _api(f"v1/mods/{int(mod_id)}/files/{int(f['id'])}/download-url").get("data")
-        except CurseForgeError:
-            dl = None
     if not dl:
         raise NotDistributable(f"CurseForge gibt für „{mod.get('name')}“ keinen Download-Link raus. "
                                "Ich öffne die Seite.", url)
+    if not is_curseforge_host(dl):
+        raise NotDistributable(f"Der Download-Link für „{mod.get('name')}“ zeigt nicht auf CurseForge. "
+                               "Sicherheitshalber öffne ich nur die Seite.", url)
     archive = _download(dl, f.get("fileName") or f"curseforge-{mod_id}-{f['id']}.zip", progress)
 
     predecessor = next((n for n, cf in installed().items() if int(cf.get("mod_id", -1)) == int(mod_id)),
@@ -244,7 +259,7 @@ def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
         was_enabled = next((m["enabled"] for m in pm.list_mods() if m["name"] == predecessor), True)
     meta = {"mod_id": int(mod_id), "file_id": int(f["id"]), "title": mod.get("name"),
             "file_name": f.get("displayName") or f.get("fileName"), "file_date": f.get("fileDate"),
-            "logo": (mod.get("logo") or {}).get("url"), "url": url,
+            "logo": (mod.get("logo") or {}).get("url"), "url": url, "authors": authors(mod),
             "checked_at": int(time.time()), "latest": None}
     name = pm.install_mod(archive, version=f.get("displayName"), update_url=url, force=True,
                           progress=progress, extra={"curseforge": meta})
@@ -277,8 +292,13 @@ def check_updates() -> list[dict]:
         meta = state["mods"].get(name, {}).get("curseforge")
         if meta is not None:
             meta.update(latest=latest, checked_at=now)
+            if mod:  # Autor und Seite frisch halten (ältere Installationen hatten keinen Autor)
+                meta["authors"] = authors(mod) or meta.get("authors")
+                meta["url"] = page_url(mod)
+                meta["distributable"] = mod.get("allowModDistribution") is not False
         out.append({"name": name, "title": cf.get("title"), "mod_id": cf["mod_id"],
+                    "authors": (meta or cf).get("authors"),
                     "installed": cf.get("file_name"), "latest": (latest or {}).get("version"),
-                    "update": newer, "url": cf.get("url")})
+                    "update": newer, "url": (meta or cf).get("url")})
     pm.save_state(state)
     return out

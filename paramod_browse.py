@@ -252,7 +252,7 @@ def _cf_item(m: dict, have: dict[int, str]) -> dict:
     cats = [c.get("name") for c in m.get("categories") or [] if c.get("name")]
     return {"source": "curseforge", "id": mid, "name": m.get("name") or f"Mod {mid}",
             "summary": m.get("summary") or "",
-            "author": ", ".join(a.get("name", "") for a in (m.get("authors") or [])[:3]) or None,
+            "author": cf.authors(m),
             "version": (cf.newest_file(m.get("latestFiles") or []) or {}).get("displayName"),
             "downloads": int(m.get("downloadCount") or 0), "likes": m.get("thumbsUpCount") or 0,
             "likes_label": "Daumen hoch", "updated": (m.get("dateModified") or "")[:10],
