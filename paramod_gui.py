@@ -235,7 +235,7 @@ class App(tk.Tk):
         allsel = self._selected()
         sel = [m for m in allsel if not m["workshop"]]
         ws = [m for m in allsel if m["workshop"]]
-        toggable = [m for m in sel if m["kind"] != "framework"]
+        toggable = sel
         idle = not self._busy
         self.btn_toggle.configure(state="normal" if (toggable or ws) and idle else "disabled")
         # Nur Workshop markiert: „Entfernen“ heißt dort „Abo kündigen“, weil Steam die Dateien besitzt.
@@ -291,13 +291,13 @@ class App(tk.Tk):
                 "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
                 "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.",
                 parent=self)
-        sel = [m for m in self._selected() if not m["workshop"] and m["kind"] != "framework"]
+        sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:
             return
         errors = []
         for m in sel:
             try:
-                pm.set_enabled(m["name"], not m["enabled"])
+                pm.set_enabled(m["name"], not m["enabled"], kind=m["kind"])
             except pm.ParamodError as e:
                 errors.append(str(e))
         self.refresh()
@@ -315,10 +315,14 @@ class App(tk.Tk):
                                    f"Diese Mods werden gelöscht, nicht nur deaktiviert:\n\n{names}",
                                    icon="warning", parent=self):
             return
+        errors = []
         for m in sel:
-            pm.remove_mod(m["name"])
+            try:
+                pm.remove_mod(m["name"], kind=m["kind"])
+            except (pm.ParamodError, OSError) as e:
+                errors.append(f"{m['name']}: {e}")
         self.refresh()
-        self.status.set(f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
+        self.status.set("; ".join(errors) if errors else f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
 
     def unsubscribe(self, items: list[dict]) -> None:
         names = "\n".join(f"• {m['title'] or m['workshop_id']}" for m in items[:8])
@@ -361,8 +365,7 @@ class App(tk.Tk):
             self.menu.add_command(label="An / Aus …", command=self.toggle_selected)
             self.menu.add_command(label="Abo kündigen …", command=lambda: self.unsubscribe([m]))
         else:
-            if m["kind"] != "framework":
-                self.menu.add_command(label="An / Aus", command=self.toggle_selected)
+            self.menu.add_command(label="An / Aus", command=self.toggle_selected)
             if m["nexus"]:
                 self.menu.add_command(label="Nexus-Seite öffnen", command=self.open_selected_page)
                 if m["nexus"].get("latest"):

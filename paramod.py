@@ -32,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -41,6 +41,7 @@ MOD_SUBDIRS = ["Paralives", "Mods"]
 STATE_DIR = Path((os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")) / "paramod"
 DISABLED_DIR = STATE_DIR / "disabled"
 DISABLED_PLUGINS_DIR = STATE_DIR / "disabled-plugins"
+DISABLED_FILES_DIR = STATE_DIR / "disabled-files"  # geparkte Dateien von Mods mit eigenem BepInEx-Ordner
 DOWNLOAD_DIR = STATE_DIR / "downloads"
 STATE_FILE = STATE_DIR / "state.json"
 
@@ -277,13 +278,16 @@ def classify(payload: Path) -> str:
     return "plugin" if payload.suffix.lower() == ".dll" else "mod"
 
 
-def _merge_into(src: Path, dest: Path) -> list[str]:
-    """src-Inhalt in dest kopieren (überschreiben), relative Pfade aller Dateien zurückgeben."""
+def _merge_into(src: Path, dest: Path, skip: set[str] = frozenset()) -> list[str]:
+    """src-Inhalt in dest kopieren (überschreiben), relative Pfade aller Dateien zurückgeben.
+    skip: Einträge der obersten Ebene, die nicht mitkopiert werden."""
     written = []
     for f in sorted(src.rglob("*")):
         if f.is_dir() or "__MACOSX" in f.parts:
             continue
         rel = f.relative_to(src)
+        if rel.parts[0] in skip:
+            continue
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, target)
@@ -358,8 +362,26 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
 
         if kind == "framework":
             gd = ensure_game_dir(game_dir)
-            files = _merge_into(payload, gd)
+            if name in state["mods"]:
+                if not force:
+                    raise ParamodError(f"'{name}' gibt's schon. Überschreiben erzwingen (--force).")
+                _remove(name, state, mods_dir=mods_dir, game_dir=gd)  # alte Version samt Altlasten weg
+                save_state(state)
+            # Manche Archive bringen BepInEx-Teil UND normale Paralives-Mods (*.mod/*.paralives) mit.
+            # Letztere gehören in den Mods-Ordner, nicht ins Spielverzeichnis.
+            mod_entries = sorted(e.name for e in payload.iterdir()
+                                 if e.name.lower().endswith((".mod", ".paralives")))
+            if mod_entries:
+                md = ensure_mods_dir(mods_dir)
+                clash = [e for e in mod_entries if (md / e).exists() or (DISABLED_DIR / e).exists()]
+                if clash:
+                    raise ParamodError(f"{', '.join(clash)} liegt schon im Mods-Ordner. "
+                                       "Ich überschreibe nichts, was mir nicht gehört.")
+                for e in mod_entries:
+                    (shutil.copytree if (payload / e).is_dir() else shutil.copy2)(payload / e, md / e)
+            files = _merge_into(payload, gd, skip=set(mod_entries))
             state["mods"][name] = {"kind": "framework", "enabled": True, "files": files,
+                                   "mod_entries": mod_entries,
                                    "source": str(src.resolve()), "version": version,
                                    "installed_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                                    "update_url": update_url, **(extra or {})}
@@ -404,9 +426,22 @@ def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path
     return name
 
 
-def _locations(name: str, meta: dict | None, mods_dir: Path | None, game_dir: Path | None):
-    """(aktiv-Pfad, geparkt-Pfad) für eine Mod."""
-    if meta and meta.get("kind") == "plugin":
+def _kind_of(name: str, meta: dict | None, kind: str | None, game_dir: Path | None) -> str:
+    """Art einer Mod: aus dem State, sonst vom Aufrufer, sonst danach, wo sie tatsächlich liegt.
+    Ohne das landete ein von Hand installiertes Plugin beim Löschen im Mods-Ordner – und blieb."""
+    if meta and meta.get("kind"):
+        return meta["kind"]
+    if kind:
+        return kind
+    gd = game_dir or find_game_dir()
+    if (gd and (_plugins_dir(gd) / name).exists()) or (DISABLED_PLUGINS_DIR / name).exists():
+        return "plugin"
+    return "mod"
+
+
+def _locations(name: str, kind: str, mods_dir: Path | None, game_dir: Path | None):
+    """(aktiv-Pfad, geparkt-Pfad) für eine Mod oder ein Plugin."""
+    if kind == "plugin":
         gd = game_dir or find_game_dir()
         active = _plugins_dir(gd) / name if gd else None
         return active, DISABLED_PLUGINS_DIR / name
@@ -414,20 +449,76 @@ def _locations(name: str, meta: dict | None, mods_dir: Path | None, game_dir: Pa
     return (md / name if md else None), DISABLED_DIR / name
 
 
+def _claimed_by_others(state: dict, name: str) -> set[str]:
+    """Spielordner-Dateien, die BepInEx & Co. oder eine andere Mod auch für sich beanspruchen.
+    Die fasst eine Mod beim Löschen/Deaktivieren nicht an, auch wenn sie sie mitgebracht hat."""
+    claimed: set[str] = set()
+    for meta in state["loaders"].values():
+        claimed.update(meta.get("files", []))
+    for other, meta in state["mods"].items():
+        if other != name and meta.get("kind") == "framework":
+            claimed.update(meta.get("files", []))
+    return claimed
+
+
+def _framework_owned(meta: dict) -> tuple[set[str], set[str]]:
+    """Welche Einträge in BepInEx/plugins bzw. im Mods-Ordner gehören zu dieser Framework-Mod?
+    Die sollen in der Liste nicht nochmal als eigene, scheinbar fremde Mod auftauchen."""
+    plugins = {Path(f).parts[2] for f in meta.get("files", [])
+               if len(Path(f).parts) > 2 and [p.lower() for p in Path(f).parts[:2]] == ["bepinex", "plugins"]}
+    return plugins, set(meta.get("mod_entries", []))
+
+
 WORKSHOP_HINT = ("Workshop-Mods gehören Steam. An/Aus: im Spiel unter Hauptmenü → Mods. "
                  "Löschen = Abo kündigen: 'paramod workshop unsubscribe <ID>' oder im Spiel der Mülleimer. "
                  "Ordner verschieben/löschen bringt nichts, Steam lädt sie beim nächsten Start wieder.")
 
 
+def _set_framework_enabled(name: str, meta: dict, state: dict, enabled: bool,
+                           mods_dir: Path | None, game_dir: Path | None) -> None:
+    """Framework-Mod an/aus: genau ihre Dateien zwischen Spielordner und Parkplatz verschieben."""
+    gd = ensure_game_dir(game_dir)
+    park = DISABLED_FILES_DIR / name
+    shared = _claimed_by_others(state, name)
+    files = [f for f in meta.get("files", []) if f not in shared]
+    entries = meta.get("mod_entries", [])
+    md = (mods_dir or find_mods_dir()) if entries else None
+    if entries and md is None:
+        raise ParamodError("Mods-Ordner nicht gefunden.")
+    moves = [(gd / f, park / "game" / f) for f in files]
+    moves += [(md / e, park / "mods" / e) for e in entries]
+    if enabled:
+        moves = [(b, a) for a, b in moves]
+    moves = [(a, b) for a, b in moves if a.exists() or a.is_symlink()]
+    clash = [str(b) for a, b in moves if b.exists() or b.is_symlink()]
+    if clash:
+        raise ParamodError(f"'{clash[0]}' existiert schon. Ich überschreibe nichts ungefragt.")
+    for a, b in moves:
+        b.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(a), str(b))
+    if enabled:
+        _remove_path(park)
+    else:
+        _prune_empty_dirs(gd, files, keep=KEEP_DIRS)
+    meta["enabled"] = enabled
+
+
 def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
-                game_dir: Path | None = None) -> None:
+                game_dir: Path | None = None, kind: str | None = None) -> None:
     if name.startswith("workshop:"):
         raise ParamodError(WORKSHOP_HINT)
     state = load_state()
     meta = state["mods"].get(name)
-    if meta and meta.get("kind") == "framework":
-        raise ParamodError(f"'{name}' ist ein Framework im Spielordner. Das kann man nur entfernen.")
-    active, parked = _locations(name, meta, mods_dir, game_dir)
+    kind = _kind_of(name, meta, kind, game_dir)
+    if kind == "framework":
+        if not meta:
+            raise ParamodError(f"'{name}' kenne ich nicht.")
+        if meta.get("enabled", True) == enabled:
+            raise ParamodError(f"'{name}' ist schon {'an' if enabled else 'aus'}.")
+        _set_framework_enabled(name, meta, state, enabled, mods_dir, game_dir)
+        save_state(state)
+        return
+    active, parked = _locations(name, kind, mods_dir, game_dir)
     if active is None:
         raise ParamodError("Ziel-Ordner nicht gefunden.")
     src, dst = (parked, active) if enabled else (active, parked)
@@ -437,28 +528,43 @@ def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
         raise ParamodError(f"'{dst}' existiert schon. Ich überschreibe nichts ungefragt.")
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
-    state["mods"].setdefault(name, {"kind": "mod", "source": None})["enabled"] = enabled
+    state["mods"].setdefault(name, {"kind": kind, "source": None})["enabled"] = enabled
     save_state(state)
 
 
-def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path | None = None) -> None:
+def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path | None = None,
+            kind: str | None = None) -> None:
     meta = state["mods"].get(name)
-    if meta and meta.get("kind") == "framework":
-        gd = game_dir or find_game_dir()
-        if gd:
-            _remove_files(gd, meta.get("files", []))
+    kind = _kind_of(name, meta, kind, game_dir)
+    if kind == "framework" and meta:
+        if meta.get("enabled", True):
+            gd = game_dir or find_game_dir()
+            if meta.get("files") and not gd:
+                raise ParamodError("Spielordner nicht gefunden – ohne den kann ich die Plugin-Dateien "
+                                   "nicht löschen. Mit --game-dir angeben.")
+            shared = _claimed_by_others(state, name)
+            if gd:
+                _remove_files(gd, [f for f in meta.get("files", []) if f not in shared], keep=KEEP_DIRS)
+            md = mods_dir or find_mods_dir()
+            for e in meta.get("mod_entries", []):
+                if md:
+                    _remove_path(md / e)
+        _remove_path(DISABLED_FILES_DIR / name)
     else:
-        for p in _locations(name, meta, mods_dir, game_dir):
+        for p in _locations(name, kind, mods_dir, game_dir):
             if p is not None:
                 _remove_path(p)
     state["mods"].pop(name, None)
 
 
-def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = None) -> None:
+def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = None,
+               kind: str | None = None) -> None:
+    """Mod löschen – egal ob sie im Mods-Ordner, in BepInEx/plugins oder verteilt im Spielordner liegt.
+    kind: Art laut list_mods(); hilft bei Mods, die paramod nicht selbst installiert hat."""
     if name.startswith("workshop:"):
         raise ParamodError(WORKSHOP_HINT)
     state = load_state()
-    _remove(name, state, mods_dir, game_dir)
+    _remove(name, state, mods_dir, game_dir, kind)
     save_state(state)
 
 
@@ -478,10 +584,19 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
                      "curseforge": meta.get("curseforge"),
                      "workshop_id": None, "title": None}
 
+    # Was eine Framework-Mod mitgebracht hat, zählt zu ihr und nicht als eigene (fremde) Mod.
+    owned_plugins: set[str] = set()
+    owned_entries: set[str] = set()
+    for name, meta in state["mods"].items():
+        if meta.get("kind") == "framework":
+            pl, en = _framework_owned(meta)
+            owned_plugins |= pl
+            owned_entries |= en
+
     def is_mod(n): return n.endswith((".mod", ".paralives")) or n in state["mods"]
     if md and md.is_dir():
         for p in md.iterdir():
-            if is_mod(p.name):
+            if is_mod(p.name) and p.name not in owned_entries:
                 add(p.name, "mod", True)
     if DISABLED_DIR.is_dir():
         for p in DISABLED_DIR.iterdir():
@@ -489,14 +604,14 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
     loader_dirs = {l.get("plugin_dir") for l in LOADERS.values()}
     if gd and _plugins_dir(gd).is_dir():
         for p in _plugins_dir(gd).iterdir():
-            if p.name not in loader_dirs:
+            if p.name not in loader_dirs and p.name not in owned_plugins:
                 add(p.name, "plugin", True)
     if DISABLED_PLUGINS_DIR.is_dir():
         for p in DISABLED_PLUGINS_DIR.iterdir():
             add(p.name, "plugin", False)
     for name, meta in state["mods"].items():
         if meta.get("kind") == "framework":
-            add(name, "framework", True)
+            add(name, "framework", meta.get("enabled", True))
     for item in workshop_items():
         add(f"workshop:{item.name}", "workshop", True, managed_by_steam=True)
         out[f"workshop:{item.name}"].update(
@@ -582,17 +697,26 @@ def install_recommended(game_dir: Path | None = None, progress=None) -> list[str
     return done
 
 
-def _remove_files(game_dir: Path, files: list[str]) -> None:
+# BepInEx-Grundgerüst: bleibt stehen, wenn eine Mod geht, auch wenn es danach leer ist.
+KEEP_DIRS = {"BepInEx", "BepInEx/plugins", "BepInEx/config", "BepInEx/patchers", "BepInEx/core"}
+
+
+def _prune_empty_dirs(game_dir: Path, files: list[str], keep: set[str] = frozenset()) -> None:
+    """Leer gewordene Ordner aufräumen (tiefste zuerst). Spielordner und keep bleiben."""
+    keep_paths = {game_dir / k for k in keep}
+    dirs = {(game_dir / rel).parent for rel in files}
+    for d in sorted(dirs, key=lambda d: len(d.parts), reverse=True):
+        while d != game_dir and d not in keep_paths and d.is_dir() and not any(d.iterdir()):
+            d.rmdir()
+            d = d.parent
+
+
+def _remove_files(game_dir: Path, files: list[str], keep: set[str] = frozenset()) -> None:
     for rel in files:
         p = game_dir / rel
         if p.is_file() or p.is_symlink():
             p.unlink()
-    # leere Ordner aufräumen (tiefste zuerst), Spielordner selbst bleibt
-    dirs = {(game_dir / rel).parent for rel in files}
-    for d in sorted(dirs, key=lambda d: len(d.parts), reverse=True):
-        while d != game_dir and d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
-            d = d.parent
+    _prune_empty_dirs(game_dir, files, keep)
 
 
 def uninstall_loader(key: str, game_dir: Path | None = None) -> None:

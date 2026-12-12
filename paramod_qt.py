@@ -20,7 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import (QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
+from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
                             Signal)
 from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
@@ -81,20 +81,27 @@ QScrollBar::handle:vertical { background: rgba(255,255,255,60); border-radius: 3
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page { background: none; height: 0; }
 QProgressBar { background: rgba(255,255,255,25); border: none; border-radius: 3px; max-height: 6px; }
 QProgressBar::chunk { background: rgba(150,178,255,230); border-radius: 3px; }
-QMenu, QMessageBox, QInputDialog, QFileDialog { background: #1d2033; }
-QMenu { border: 1px solid rgba(255,255,255,40); border-radius: 10px; padding: 6px; }
-QMenu::item { padding: 6px 18px; border-radius: 8px; }
-QMenu::item:selected { background: rgba(255,255,255,40); }
-QMenu::separator { height: 1px; background: rgba(255,255,255,30); margin: 4px 8px; }
+QMessageBox, QInputDialog, QFileDialog { background: #1d2033; }
+QMenu { background: transparent; border: none; padding: 8px; }
+QMenu::item { padding: 7px 22px 7px 14px; border-radius: 9px; background: transparent; }
+QMenu::item:selected { background: rgba(255,255,255,46); }
+QMenu::item:disabled { color: rgba(244,246,252,90); }
+QMenu::separator { height: 1px; background: rgba(255,255,255,34); margin: 5px 10px; }
 QCheckBox::indicator { width: 18px; height: 18px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,90); background: rgba(255,255,255,20); }
 QCheckBox::indicator:checked { background: rgba(124,156,255,220); }
 QComboBox { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
-  padding: 6px 10px; min-width: 110px; }
+  padding: 6px 30px 6px 12px; min-width: 110px; combobox-popup: 0; }
 QComboBox:hover { border-color: rgba(150,178,255,160); }
-QComboBox::drop-down { border: none; width: 22px; }
-QComboBox QAbstractItemView { background: #1d2033; border: 1px solid rgba(255,255,255,40);
-  selection-background-color: rgba(124,156,255,120); outline: 0; padding: 4px; }
+QComboBox:on { border-color: rgba(150,178,255,200); background: rgba(255,255,255,22); }
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox::down-arrow { image: none; width: 0; height: 0; }
+QComboBoxPrivateContainer { background: transparent; border: none; }
+QComboBox QAbstractItemView { background: transparent; border: none; outline: 0; padding: 6px;
+  selection-background-color: transparent; }
+QComboBox QAbstractItemView::item { padding: 6px 12px; border-radius: 9px; min-height: 20px; }
+QComboBox QAbstractItemView::item:hover { background: rgba(255,255,255,34); }
+QComboBox QAbstractItemView::item:selected { background: rgba(124,156,255,120); color: white; }
 """
 
 
@@ -205,27 +212,128 @@ class Glass(QFrame):
 
     def paintEvent(self, e) -> None:  # noqa: N802
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        path = QPainterPath()
-        path.addRoundedRect(r, self.radius, self.radius)
-        p.save()
-        p.setClipPath(path)
         bd = self._backdrop()
-        if bd is not None:
-            off = self.mapTo(bd, QPoint(0, 0))
-            p.drawPixmap(0, 0, bd.blurred(), off.x(), off.y(), self.width(), self.height())
-        p.fillPath(path, QColor(255, 255, 255, self.tint))
-        sheen = QLinearGradient(0, 0, 0, min(self.height(), 140))
-        sheen.setColorAt(0, QColor(255, 255, 255, 38))
-        sheen.setColorAt(1, QColor(255, 255, 255, 0))
-        p.fillPath(path, sheen)
-        p.restore()
-        edge = QLinearGradient(0, 0, 0, self.height())
-        edge.setColorAt(0, QColor(255, 255, 255, 120))
-        edge.setColorAt(0.5, QColor(255, 255, 255, 35))
-        edge.setColorAt(1, QColor(255, 255, 255, 70))
-        p.setPen(QPen(QBrush(edge), 1))
+        paint_glass(p, self, self.radius, self.tint, bd, self.mapTo(bd, QPoint(0, 0)) if bd else None)
+
+
+def paint_glass(p: QPainter, w: QWidget, radius: float, tint: int, bd: "Backdrop | None",
+                off: QPoint | None, base: QColor | None = None) -> None:
+    """Milchglas malen: Ausschnitt des weichgezeichneten Hintergrunds, Tönung, Schimmer, Lichtrand.
+    base: deckende Grundfarbe darunter (für Popups, die über den Fensterrand ragen können)."""
+    p.setRenderHint(QPainter.Antialiasing)
+    r = QRectF(w.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+    path = QPainterPath()
+    path.addRoundedRect(r, radius, radius)
+    p.save()
+    p.setClipPath(path)
+    if base is not None:
+        p.fillPath(path, base)
+    if bd is not None and off is not None:
+        p.drawPixmap(0, 0, bd.blurred(), off.x(), off.y(), w.width(), w.height())
+    p.fillPath(path, QColor(255, 255, 255, tint))
+    sheen = QLinearGradient(0, 0, 0, min(w.height(), 140))
+    sheen.setColorAt(0, QColor(255, 255, 255, 38))
+    sheen.setColorAt(1, QColor(255, 255, 255, 0))
+    p.fillPath(path, sheen)
+    p.restore()
+    edge = QLinearGradient(0, 0, 0, w.height())
+    edge.setColorAt(0, QColor(255, 255, 255, 120))
+    edge.setColorAt(0.5, QColor(255, 255, 255, 35))
+    edge.setColorAt(1, QColor(255, 255, 255, 70))
+    p.setPen(QPen(QBrush(edge), 1))
+    p.drawPath(path)
+
+
+POPUP_RADIUS = 14
+POPUP_BASE = QColor(24, 26, 46, 228)  # dunkler Grund, damit Text auch über dem Fensterrand lesbar bleibt
+
+
+def _popup_backdrop(anchor: QWidget | None) -> "Backdrop | None":
+    win = anchor.window() if anchor is not None else None
+    if win is None:
+        return None
+    return win if isinstance(win, Backdrop) else win.findChild(Backdrop)
+
+
+def _paint_popup_glass(popup: QWidget, anchor: QWidget | None) -> None:
+    """Popups sind eigene Fenster: den Glas-Ausschnitt über globale Koordinaten aus dem Hauptfenster holen."""
+    p = QPainter(popup)
+    p.setCompositionMode(QPainter.CompositionMode_Source)
+    p.fillRect(popup.rect(), Qt.transparent)
+    p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+    bd = _popup_backdrop(anchor)
+    off = bd.mapFromGlobal(popup.mapToGlobal(QPoint(0, 0))) if bd is not None else None
+    paint_glass(p, popup, POPUP_RADIUS, 18, bd, off, POPUP_BASE)
+    p.end()
+
+
+def _make_translucent_popup(w: QWidget) -> None:
+    w.setWindowFlags(w.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    w.setAttribute(Qt.WA_TranslucentBackground)
+    w.setAutoFillBackground(False)
+
+
+class GlassMenu(QMenu):
+    """Kontextmenü im Glas-Look statt grauem Rechteck."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        _make_translucent_popup(self)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        _paint_popup_glass(self, self.parentWidget())
+        super().paintEvent(e)
+
+
+class _PopupPainter(QObject):
+    """Malt den Glas-Hintergrund in Qts internen Dropdown-Container (eigene Klasse gibt's dafür nicht)."""
+
+    def __init__(self, combo: QComboBox) -> None:
+        super().__init__(combo)
+        self.combo = combo
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Paint:
+            _paint_popup_glass(obj, self.combo)
+            return True  # Qts eigener (eckiger) Rahmen bleibt weg
+        return False
+
+
+class GlassCombo(QComboBox):
+    """Dropdown, dessen Liste aussieht wie der Rest: abgerundet, milchig, mit eigenem Pfeil."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setItemDelegate(QStyledItemDelegate(self))  # sonst ignoriert Fusion das ::item-Styling
+        self.setMaxVisibleItems(16)  # alle Paralives-Kategorien ohne Scrollen
+        view = self.view()
+        view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.viewport().setAutoFillBackground(False)
+        container = view.window()
+        _make_translucent_popup(container)
+        container.setContentsMargins(0, 0, 0, 0)
+        container.installEventFilter(_PopupPainter(self))
+
+    def showPopup(self) -> None:  # noqa: N802
+        # Liste darf breiter sein als das Feld, damit lange Kategorienamen nicht abgeschnitten werden.
+        fm = self.fontMetrics()
+        widest = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        self.view().setMinimumWidth(max(self.width(), widest + 60))
+        super().showPopup()
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(244, 246, 252, 200 if self.isEnabled() else 90), 1.6,
+                      Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        cx, cy = self.width() - 17, self.height() / 2
+        path = QPainterPath()
+        path.moveTo(cx - 4.5, cy - 2)
+        path.lineTo(cx, cy + 2.5)
+        path.lineTo(cx + 4.5, cy - 2)
         p.drawPath(path)
 
 
@@ -771,7 +879,7 @@ class MainWindow(QMainWindow):
         allsel = self._selected()
         own = [m for m in allsel if not m["workshop"]]
         ws = [m for m in allsel if m["workshop"]]
-        toggable = [m for m in own if m["kind"] != "framework"]
+        toggable = own
         idle = not self._busy
         self.btn_toggle.setEnabled(bool(toggable or ws) and idle)
         self.btn_remove.setText("Abo kündigen…" if ws and not own else "Entfernen")
@@ -826,13 +934,13 @@ class MainWindow(QMainWindow):
                 "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, "
                 "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
                 "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.")
-        sel = [m for m in self._selected() if not m["workshop"] and m["kind"] != "framework"]
+        sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:
             return
         errors = []
         for m in sel:
             try:
-                pm.set_enabled(m["name"], not m["enabled"])
+                pm.set_enabled(m["name"], not m["enabled"], kind=m["kind"])
             except pm.ParamodError as e:
                 errors.append(str(e))
         self.refresh()
@@ -849,10 +957,14 @@ class MainWindow(QMainWindow):
         if not self.ask("Wirklich löschen?", f"Diese Mods werden gelöscht, nicht nur deaktiviert:\n\n{names}",
                         warn=True):
             return
+        errors = []
         for m in sel:
-            pm.remove_mod(m["name"])
+            try:
+                pm.remove_mod(m["name"], kind=m["kind"])
+            except (pm.ParamodError, OSError) as e:
+                errors.append(f"{m['name']}: {e}")
         self.refresh()
-        self.say(f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
+        self.say("; ".join(errors) if errors else f"{len(sel)} Mod(s) entfernt. Weg ist weg.")
 
     def unsubscribe(self, items: list[dict]) -> None:
         names = "\n".join(f"• {m['title'] or m['workshop_id']}" for m in items[:8])
@@ -889,7 +1001,7 @@ class MainWindow(QMainWindow):
         m = self._mods.get(it.data(Qt.UserRole)["name"])
         if not m:
             return
-        menu = QMenu(self)
+        menu = GlassMenu(self)
         add = lambda text, fn: menu.addAction(text).triggered.connect(fn)  # noqa: E731
         if m["workshop"]:
             add("Workshop-Seite öffnen", self.open_selected_page)
@@ -897,8 +1009,7 @@ class MainWindow(QMainWindow):
             add("An / Aus …", self.toggle_selected)
             add("Abo kündigen …", lambda: self.unsubscribe([m]))
         else:
-            if m["kind"] != "framework":
-                add("An / Aus", self.toggle_selected)
+            add("An / Aus", self.toggle_selected)
             p = pv.mod_path(m)
             if p and p.is_dir():
                 add("Ordner öffnen", lambda: open_path(p))
@@ -1056,11 +1167,11 @@ class MainWindow(QMainWindow):
         self.b_query.setClearButtonEnabled(True)
         self.b_query.returnPressed.connect(self.browse_search)
         bl.addWidget(self.b_query, 1)
-        self.b_sort = QComboBox()
+        self.b_sort = GlassCombo()
         self.b_sort.addItems(list(br.SORTS))
         self.b_sort.currentIndexChanged.connect(lambda _: self.browse_search())
         bl.addWidget(self.b_sort)
-        self.b_cat = QComboBox()
+        self.b_cat = GlassCombo()
         self.b_cat.addItem("Alle Kategorien", None)
         self.b_cat.currentIndexChanged.connect(lambda _: self.browse_search())
         bl.addWidget(self.b_cat)

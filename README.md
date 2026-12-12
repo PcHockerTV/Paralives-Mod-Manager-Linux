@@ -203,8 +203,10 @@ WINEDLLOVERRIDES="winhttp=n,b" %command%
 paramod prüft, ob sie gesetzt ist, ändert Steams Config aber absichtlich nicht selbst.
 
 Beim Installieren erkennt paramod, was in einer Zip steckt:
-- bringt einen eigenen `BepInEx/`-Ordner mit → **Framework**, wird in den Spielordner gemerged und kann
-  sauber wieder entfernt werden (paramod merkt sich jede Datei),
+- bringt einen eigenen `BepInEx/`-Ordner mit → **Framework**, wird in den Spielordner gemerged.
+  paramod merkt sich jede Datei: Entfernen und Deaktivieren erwischen auch alles in `BepInEx/plugins`
+  und `BepInEx/config`, lassen aber Dateien von BepInEx selbst und von anderen Mods in Ruhe.
+  Liegen im Archiv zusätzlich `*.mod`-Ordner, kommen die in den Mods-Ordner und gehören trotzdem zum selben Eintrag,
 - enthält `.dll`-Dateien → **Script-Mod**, landet in `BepInEx/plugins/<Name>`,
 - sonst → normale **Mod** im Mods-Ordner.
 
@@ -212,7 +214,9 @@ Beim Installieren erkennt paramod, was in einer Zip steckt:
 - Findet Steam (nativ, Flatpak, Snap) plus Zusatzbibliotheken aus `libraryfolders.vdf`.
 - Sucht dort den Proton-Prefix `compatdata/1118520/...` und nimmt den Mods-Ordner darin.
 - Installiert Mods aus Zips: blockiert Pfade außerhalb des Ziels und entpackt nicht doppelt verschachtelt.
-- Deaktivieren verschiebt den Mod nach `~/.local/share/paramod/disabled/`. Das Spiel sieht ihn dann nicht mehr.
+- Deaktivieren verschiebt den Mod nach `~/.local/share/paramod/disabled/` (Script-Mods nach `disabled-plugins/`,
+  Frameworks nach `disabled-files/`). Das Spiel sieht ihn dann nicht mehr.
+- Auch von Hand nach `BepInEx/plugins` kopierte Script-Mods lassen sich entfernen und deaktivieren.
 - Zeigt auch Mods an, die nicht über paramod gekommen sind (Workshop oder manuell installiert).
 
 ## Mod-Updates
