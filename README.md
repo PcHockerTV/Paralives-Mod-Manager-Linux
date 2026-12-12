@@ -63,6 +63,9 @@ Grundsätze:
 ## Mitmachen
 Bugs, falsche Pfade, kaputte Mods: bitte als [Issue](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/issues) melden.
 
+## Lizenz
+[MIT](LICENSE)
+
 ## Hinweis
 Inoffizielles Community-Projekt. Nicht verbunden mit Paralives Studio, Nexus Mods oder CurseForge/Overwolf.
 Alle Marken gehören ihren jeweiligen Eigentümern.
