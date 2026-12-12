@@ -2218,6 +2218,14 @@ class MainWindow(QMainWindow):
         if cmd == "nxm" and arg:
             self._bring_to_front()
             self.add_nxm(arg.strip())
+        elif cmd == "show" and arg and arg != pm.__version__ and not self._busy and not self._queued():
+            # paramod wurde aktualisiert, aber die alte Version läuft noch: Platz machen, statt
+            # dass der Neustart wieder die alte Oberfläche nach vorn holt.
+            sock.write(b"restart\n")
+            sock.flush()
+            sock.disconnectFromServer()
+            QTimer.singleShot(0, QApplication.instance().quit)
+            return
         elif cmd == "show":
             self._bring_to_front()
         elif cmd != "ping":
@@ -2281,8 +2289,14 @@ def _kde_blur(win: QMainWindow) -> None:
 
 
 def main() -> None:
-    if pm.send_to_gui("show", timeout=2):
+    reply = pm.gui_request(f"show {pm.__version__}", timeout=2)
+    if reply == "ok":
         return  # läuft schon: das vorhandene Fenster nach vorn, keine zweite Instanz
+    if reply == "restart":  # alte Version hat sich beendet, kurz warten, bis ihr Socket weg ist
+        for _ in range(30):
+            if pm.gui_request("ping", timeout=0.5) is None:
+                break
+            time.sleep(0.1)
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("paramod")

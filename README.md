@@ -67,6 +67,9 @@ cd Paralives-Mod-Manager-Linux
 paramod gui
 ```
 
+Aktualisieren: im geklonten Ordner `git pull && ./install.sh`. `install.sh` kopiert nur, was im Ordner
+liegt, ohne `git pull` installierst du also wieder die alte Version.
+
 `install.sh` nimmt PySide6 vom System, wenn es da ist, sonst legt es eine eigene venv an (kein sudo,
 ca. 100–200 MB, ja, Qt ist nicht klein). Ohne Qt: `./install.sh --no-qt`. Entfernen: `./install.sh --remove`.
 
