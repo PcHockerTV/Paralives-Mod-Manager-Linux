@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -983,7 +983,9 @@ def main(argv=None) -> None:
     rp = sub.add_parser("rename", help=t("Anzeigenamen setzen (Ordner und Updates bleiben unberührt)"))
     rp.add_argument("name")
     rp.add_argument("label", nargs="?", help=t("leer = zurücksetzen"))
-    sub.add_parser("check", help=t("Konflikte und kaputte Mods suchen"))
+    ckp = sub.add_parser("check", help=t("Konflikte und kaputte Mods suchen"))
+    ckp.add_argument("--all", action="store_true", help=t("auch ignorierte Probleme zeigen"))
+    ckp.add_argument("--unignore-all", action="store_true", help=t("alle ignorierten Probleme wieder einblenden"))
     bp = sub.add_parser("backup", help=t("Alle Mods samt Namen und Quellen sichern/einspielen"))
     bsub = bp.add_subparsers(dest="bcmd", required=True)
     bsub.add_parser("export").add_argument("target", nargs="?", help=t("Zieldatei (.zip)"))
@@ -1092,11 +1094,17 @@ def _run(args, md, gd) -> None:
               else t("„{name}“ heißt wieder wie sein Ordner.", name=args.name))
     elif args.cmd == "check":
         import paramod_check
+        if args.unignore_all:
+            print(t("{n} ignorierte(s) Problem(e) wieder eingeblendet.", n=paramod_check.unignore_all()))
         res = paramod_check.check(mods_dir=md, game_dir=gd)
-        if not res["problems"]:
+        shown = [pr for pr in res["problems"] if args.all or not pr["ignored"]]
+        if not shown:
             print(t("Nichts gefunden. Was nicht heißt, dass nichts ist."))
-        for pr in res["problems"]:
-            print(f"[{pr['level'].upper():5}] {pr['title']}\n        " + pr["detail"].replace("\n", "\n        "))
+        for pr in shown:
+            tag = "IGN" if pr["ignored"] else pr["level"].upper()
+            print(f"[{tag:5}] {pr['title']}\n        " + pr["detail"].replace("\n", "\n        "))
+        if res["ignored"] and not args.all:
+            print("\n" + t("{n} ignoriert (paramod check --all zeigt sie).", n=res["ignored"]))
         print("\n" + t("Nicht erkennbar:"))
         for b in paramod_check.BLIND_SPOTS:
             print("  - " + t(b))

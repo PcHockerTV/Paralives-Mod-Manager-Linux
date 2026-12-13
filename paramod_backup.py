@@ -3,7 +3,8 @@
 Aufbau der Zip:
   paramod-backup.json   Manifest: pro Mod Name, Art, an/aus, eigener Anzeigename und die Metadaten aus
                         state.json (Nexus-/CurseForge-IDs, Version, Quelle …), damit Updates nach dem
-                        Einspielen weiter funktionieren.
+                        Einspielen weiter funktionieren. Dazu "ignored_problems": ignorierte Konflikte
+                        (Fingerabdrücke, siehe paramod_check), damit sie nach dem Einspielen ignoriert bleiben.
   data/<Name>/…         Die Dateien der Mod. Bei Framework-Mods: data/<Name>/game/… (Spielordner) und
                         data/<Name>/mods/… (Einträge im Mods-Ordner).
 
@@ -99,7 +100,8 @@ def export_backup(target: str | Path, mods_dir: Path | None = None, game_dir: Pa
 
     total = sum(src.stat().st_size for src, _ in plan) or 1
     manifest = {"app": "paramod", "format": FORMAT, "version": pm.__version__,
-                "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "mods": entries}
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "mods": entries,
+                "ignored_problems": state.get("ignored_problems") or {}}
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
     done = 0
@@ -216,6 +218,14 @@ def import_backup(source: str | Path, overwrite: bool = False, mods_dir: Path | 
                 labels += 1
             pm.save_state(state)
             restored.append(name)
+    ignored = manifest.get("ignored_problems")
+    if isinstance(ignored, dict) and ignored:  # ignorierte Konflikte mitnehmen, vorhandene nicht überschreiben
+        state = pm.load_state()
+        mine = state.setdefault("ignored_problems", {})
+        for k, v in ignored.items():
+            if isinstance(k, str) and isinstance(v, dict):
+                mine.setdefault(k, v)
+        pm.save_state(state)
     if progress:
         progress(1, 1)
     return {"restored": restored, "skipped": skipped, "labels": labels}
