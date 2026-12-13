@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")

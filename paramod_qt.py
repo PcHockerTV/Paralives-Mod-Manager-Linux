@@ -54,6 +54,7 @@ MUTED = QColor(244, 246, 252, 150)
 ACCENT = QColor(124, 156, 255)
 OK, WARN, BAD = QColor(95, 211, 141), QColor(240, 179, 91), QColor(239, 111, 111)
 RADIUS = 20
+APP_NAME = "ParaMod"  # nur die Anzeige; Befehl, Paket und Ordner heißen weiter paramod
 
 STYLE = """
 * { color: rgba(244,246,252,235); font-size: 10pt; }
@@ -1064,7 +1065,7 @@ class ResetDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("paramod – Paralives Mod Manager")
+        self.setWindowTitle(f"{APP_NAME} – Paralives Mod Manager")
         self.resize(1180, 800)
         self.setMinimumSize(860, 600)
         settings = pm.load_state()["settings"]
@@ -1126,11 +1127,12 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(22, 18, 22, 16)
         root.setSpacing(14)
 
-        head = QHBoxLayout()
-        head.addWidget(label("paramod", h1=True))
-        sub = label(f"Paralives Mod Manager · v{pm.__version__}", muted=True)
-        head.addWidget(sub, 0, Qt.AlignBottom)
-        head.addStretch(1)
+        # Kopf: Name links, Tabs exakt mittig. Die rechte Spalte ist so breit wie die linke,
+        # sonst schiebt der Name die Tab-Leiste aus der Mitte.
+        head = QGridLayout()
+        head.setContentsMargins(0, 0, 0, 0)
+        logo = label(APP_NAME, h1=True)
+        head.addWidget(logo, 0, 0, Qt.AlignLeft | Qt.AlignVCenter)
         tabs, tl = glass_box(QHBoxLayout, margins=(4, 4, 4, 4), radius=22, tint=14, shadow=False)
         tl.setSpacing(2)
         self.tab_btns: dict[str, QPushButton] = {}
@@ -1142,8 +1144,11 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _=False, k=key: self.show_page(k))
             tl.addWidget(b)
             self.tab_btns[key] = b
-        head.addWidget(tabs)
-        head.addStretch(1)
+        head.addWidget(tabs, 0, 1, Qt.AlignCenter)
+        side = logo.sizeHint().width()
+        for col in (0, 2):
+            head.setColumnStretch(col, 1)
+            head.setColumnMinimumWidth(col, side)
         root.addLayout(head)
 
         self.stack = QStackedWidget()
@@ -1161,6 +1166,8 @@ class MainWindow(QMainWindow):
         self.progress.setTextVisible(False)
         self.progress.hide()
         foot.addWidget(self.progress)
+        foot.addSpacing(12)
+        foot.addWidget(label(f"Paralives Mod Manager · v{pm.__version__}", muted=True))
         root.addLayout(foot)
         self.show_page("mods")
 
@@ -1654,7 +1661,7 @@ class MainWindow(QMainWindow):
         self.d_actions.setVisible(bool(m))
         self.d_issues.setText("")
         if not m:
-            self.big.setPixmap(placeholder("paramod", self.big.size(), 16))
+            self.big.setPixmap(placeholder(APP_NAME, self.big.size(), 16))
             self.d_title.setText(t("{n} Mods markiert", n=count) if count else t("Nichts ausgewählt"))
             self.d_meta.setText(t("Mod anklicken für Details und Vorschaubild.") if not count else "")
             self.d_source.setText("")
