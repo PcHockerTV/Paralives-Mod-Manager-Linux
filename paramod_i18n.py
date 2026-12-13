@@ -51,6 +51,64 @@ def t(text: str, **kw) -> str:
 
 # Deutsch → Englisch. Der Ton bleibt gleich genervt, nur eben auf Englisch.
 EN: dict[str, str] = {
+    # Alles zurücksetzen (v0.8.0)
+    "Alles zurücksetzen": "Reset everything",
+    "Alles zurücksetzen …": "Reset everything …",
+    "Wenn gar nichts mehr geht: alle Mods, Script-Mods, Loader (BepInEx, Configuration Manager) und Caches löschen und bei null anfangen. Spielstände bleiben. Du siehst vorher genau, was weg wäre.":
+        "When nothing works anymore: delete all mods, script mods, loaders (BepInEx, Configuration Manager) "
+        "and caches and start from zero. Saves stay. You'll see exactly what would go before anything does.",
+    "Löscht Mods, Script-Mods, Loader und Caches, damit du bei null anfangen kannst. Das ist endgültig, es gibt keinen Papierkorb.":
+        "Deletes mods, script mods, loaders and caches so you can start from zero. This is final, there is no "
+        "recycle bin.",
+    "Alle Mods (auch deaktivierte)": "All mods (disabled ones too)",
+    "Alle Script-Mods, Plugins und Loader (BepInEx, Configuration Manager)":
+        "All script mods, plugins and loaders (BepInEx, Configuration Manager)",
+    "Caches des Spiels und von paramod, falls vorhanden": "Game and paramod caches, if there are any",
+    "Bleibt garantiert: Spielstände und Optionen (MySavedGames, Local, MyOptions, MyPremade…), Workshop-Abos (gehören Steam), das Spiel selbst, deine API-Keys und paramod-Einstellungen.":
+        "Guaranteed to stay: saves and options (MySavedGames, Local, MyOptions, MyPremade…), Workshop "
+        "subscriptions (Steam's business), the game itself, your API keys and paramod settings.",
+    "Vorher ein Backup aller Mods speichern (empfohlen)": "Save a backup of all mods first (recommended)",
+    "LÖSCHEN": "DELETE",
+    "Zum Bestätigen {word} eintippen:": "Type {word} to confirm:",
+    "Endgültig löschen": "Delete for good",
+    "Script-Mods & Loader": "Script mods & loaders",
+    "Caches": "Caches",
+    "{n} Einträge, zusammen {size}": "{n} entries, {size} in total",
+    "Nichts gefunden. Hier ist schon alles sauber.": "Nothing found. Already squeaky clean.",
+    "Erst fertig werden lassen, dann zurücksetzen.": "Let it finish first, then reset.",
+    "Paralives läuft noch. Erst das Spiel beenden, dann zurücksetzen.":
+        "Paralives is still running. Quit the game first, then reset.",
+    "Zurücksetzen abgebrochen. Alles noch da.": "Reset cancelled. Everything's still there.",
+    "Ohne Backup-Ziel kein Zurücksetzen. Abgebrochen, alles noch da.":
+        "No backup target, no reset. Cancelled, everything's still there.",
+    "Setze alles zurück …": "Resetting everything …",
+    "Zurückgesetzt: {n} Einträge gelöscht, {size} frei.": "Reset done: {n} entries deleted, {size} freed.",
+    "Backup: {path}": "Backup: {path}",
+    "Nicht alles ließ sich löschen:": "Not everything could be deleted:",
+    "Mod": "Mod",
+    "deaktivierte Mod": "disabled mod",
+    "deaktiviertes Plugin": "disabled plugin",
+    "geparkte Dateien einer Framework-Mod": "parked files of a framework mod",
+    "BepInEx-Ordner (Loader, Plugins, Configs, Logs)": "BepInEx folder (loader, plugins, configs, logs)",
+    "BepInEx-Startdatei": "BepInEx startup file",
+    "Datei eines Loaders/einer Framework-Mod": "file of a loader/framework mod",
+    "Teil einer Framework-Mod": "part of a framework mod",
+    "Unity-Cache des Spiels": "the game's Unity cache",
+    "Spiel-Cache": "game cache",
+    "Steam-Shader-Cache (baut Steam neu)": "Steam shader cache (Steam rebuilds it)",
+    "paramod-Downloads": "paramod downloads",
+    "paramod-Vorschaubilder": "paramod preview images",
+    "liegt außerhalb der erlaubten Ordner, übersprungen": "outside the allowed folders, skipped",
+    "Zip, .paralives oder .dll von der Platte installieren (Strg+O)":
+        "Install a zip, .paralives or .dll from disk (Ctrl+O)",
+    "Alles löschen (Mods, Script-Mods, Loader, Caches), Spielstände bleiben":
+        "Delete everything (mods, script mods, loaders, caches), saves stay",
+    "nur diese Gruppen (Standard: alle)": "only these groups (default: all)",
+    "wirklich löschen (ohne: nur anzeigen)": "actually delete (without: just show)",
+    "vorher alle Mods in diese Zip sichern": "back up all mods into this zip first",
+    "Nur angezeigt. Mit --yes wird wirklich gelöscht. Spielstände bleiben immer.":
+        "Only listed. Add --yes to actually delete. Saves always stay.",
+    "  nicht gelöscht: {p} ({e})": "  not deleted: {p} ({e})",
     # Kopf, Tabs, allgemein
     "Mods": "Mods",
     "Stöbern": "Browse",
@@ -75,8 +133,8 @@ EN: dict[str, str] = {
     "Automatisch (System)": "Automatic (system)",
 
     # Mods-Tab
-    "Noch keine Mods. Oben rechts auf „Mod installieren“.\nZip, Ordner, .paralives oder .dll gehen.":
-        "No mods yet. Hit “Install mod” in the top right.\nZip, folder, .paralives or .dll all work.",
+    "Noch keine Mods. Oben in der Leiste auf „＋ Mod installieren“.\nZip, Ordner, .paralives oder .dll gehen.":
+        "No mods yet. Hit “＋ Install mod” in the bar above.\nZip, folder, .paralives or .dll all work.",
     "An / Aus": "On / Off",
     "An / Aus …": "On / Off …",
     "Entfernen": "Remove",

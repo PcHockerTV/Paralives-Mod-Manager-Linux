@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.8.0 (2026-12-13)
+Einheitlicher Glas-Look und ein großer roter Knopf für Tage, an denen nichts mehr geht.
+- **Alles zurücksetzen** unter Einstellungen: löscht auf Wunsch alle Mods (auch deaktivierte), alle
+  Script-Mods samt BepInEx-Ordner, Doorstop-Dateien und Configuration Manager sowie Caches (Unity-Cache
+  im Proton-Prefix, Cache-Ordner neben den Mods, Steams Shader-Cache, paramods Downloads und
+  Vorschaubilder). Vorher steht jede Datei in einer Liste, ein Backup der Mods wird angeboten, und
+  gelöscht wird erst nach Eintippen von „LÖSCHEN“. Spielstände/Optionen/Premades, Workshop-Abos, das
+  Spiel selbst, API-Keys und Einstellungen bleiben immer. Läuft Paralives noch, passiert gar nichts.
+  Auch per `paramod reset` (zeigt nur an) bzw. `paramod reset --yes [--backup datei.zip] [--only …]`.
+- **„＋ Mod installieren“** sitzt jetzt in der Mods-Werkzeugleiste und sieht aus wie der Rest. Neu: `Strg+O`.
+- **Primär-Knöpfe** (Speichern, Prüfen & speichern, Installieren, Suchen, Über Nexus laden …) sind jetzt
+  milchiges Glas mit leichtem Blaustich statt knallblauer Pillen. Gefährliche Knöpfe sind rot getöntes Glas.
+- **Kein Schattenrand mehr** an den unteren runden Ecken der Glasflächen: der Schlagschatten wurde vom
+  Layout abgeschnitten und sah schmutzig aus, er ist weg.
+
 ## 0.7.0 (2026-12-13)
 Der Mods-Tab ist erwachsen geworden (also: etwas weniger chaotisch).
 - **Suche** über Name, eigenen Namen, Nexus-/CurseForge-Titel und Autor. `Strg+F` springt hin.

@@ -29,9 +29,9 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage
                            QRadialGradient)
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
-                               QGraphicsDropShadowEffect, QGridLayout, QHBoxLayout, QInputDialog,
+                               QDialog, QGridLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
-                               QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
                                QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
                                QCheckBox)
 
@@ -43,6 +43,7 @@ import paramod_check as chk  # noqa: E402
 import paramod_curseforge as cf  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
+import paramod_reset as reset  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_i18n as i18n  # noqa: E402
 
@@ -70,16 +71,24 @@ QPushButton:pressed { background: rgba(255,255,255,18); }
 QPushButton:disabled { color: rgba(244,246,252,90); background: rgba(255,255,255,10);
   border-color: rgba(255,255,255,20); }
 QPushButton[accent="true"] {
-  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(150,178,255,235), stop:1 rgba(108,140,250,225));
-  border: 1px solid rgba(255,255,255,110); color: #0d1226; font-weight: 600;
+  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(170,192,255,62), stop:1 rgba(124,156,255,38));
+  border: 1px solid rgba(190,208,255,95); border-top-color: rgba(225,233,255,150);
+  color: white; font-weight: 600;
 }
-QPushButton[accent="true"]:hover { background: rgba(165,190,255,245); }
-QPushButton[accent="true"]:disabled { background: rgba(124,156,255,60); color: rgba(13,18,38,140); }
+QPushButton[accent="true"]:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+  stop:0 rgba(180,200,255,90), stop:1 rgba(134,164,255,60)); }
+QPushButton[accent="true"]:pressed { background: rgba(124,156,255,30); }
+QPushButton[accent="true"]:disabled { background: rgba(255,255,255,10); color: rgba(244,246,252,90);
+  border-color: rgba(255,255,255,20); }
 QPushButton:checked { background: rgba(124,156,255,110); border-color: rgba(170,195,255,200); color: white; }
-QPushButton[danger="true"] { background: rgba(222,92,92,205); border: 1px solid rgba(255,255,255,90);
+QPushButton[danger="true"] {
+  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(255,120,120,105), stop:1 rgba(222,84,84,80));
+  border: 1px solid rgba(255,150,150,150); border-top-color: rgba(255,200,200,190);
   color: white; font-weight: 600; }
-QPushButton[danger="true"]:hover { background: rgba(236,112,112,235); }
-QPushButton[danger="true"]:disabled { background: rgba(222,92,92,55); color: rgba(255,255,255,110); }
+QPushButton[danger="true"]:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+  stop:0 rgba(255,135,135,140), stop:1 rgba(232,96,96,110)); }
+QPushButton[danger="true"]:disabled { background: rgba(222,92,92,18); color: rgba(255,255,255,90);
+  border-color: rgba(255,160,160,35); }
 QPushButton[tab="true"] { background: transparent; border: 1px solid transparent; border-radius: 16px;
   padding: 7px 20px; color: rgba(244,246,252,165); }
 QPushButton[tab="true"]:hover { color: white; background: rgba(255,255,255,20); }
@@ -102,6 +111,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 QProgressBar { background: rgba(255,255,255,25); border: none; border-radius: 3px; max-height: 6px; }
 QProgressBar::chunk { background: rgba(150,178,255,230); border-radius: 3px; }
 QMessageBox, QInputDialog, QFileDialog { background: #1d2033; }
+QPlainTextEdit { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
+  padding: 6px 8px; }
 QMenu { background: transparent; border: none; padding: 8px; }
 QMenu::item { padding: 7px 22px 7px 14px; border-radius: 9px; background: transparent; }
 QMenu::item:selected { background: rgba(255,255,255,46); }
@@ -213,16 +224,13 @@ class Backdrop(QWidget):
 class Glass(QFrame):
     """Milchglas-Fläche: weichgezeichneter Hintergrund, heller Schimmer oben, feiner Lichtrand."""
 
-    def __init__(self, radius: int = RADIUS, tint: int = 22, shadow: bool = True) -> None:
+    def __init__(self, radius: int = RADIUS, tint: int = 22, shadow: bool = False) -> None:
         super().__init__()
         self.radius, self.tint = radius, tint
         self.setAttribute(Qt.WA_TranslucentBackground)
-        if shadow:
-            fx = QGraphicsDropShadowEffect(self)
-            fx.setBlurRadius(36)
-            fx.setOffset(0, 10)
-            fx.setColor(QColor(0, 0, 0, 90))
-            self.setGraphicsEffect(fx)
+        # Früher mit QGraphicsDropShadowEffect: der wurde an den unteren runden Ecken vom Layout bzw.
+        # Scrollbereich abgeschnitten und sah wie ein schmutziger Rand aus. Glas braucht keinen Schatten,
+        # der Lichtrand trennt die Fläche schon. shadow bleibt nur als Parameter für alte Aufrufe.
 
     def _backdrop(self) -> Backdrop | None:
         w = self.parentWidget()
@@ -948,6 +956,111 @@ class DownloadDelegate(QStyledItemDelegate):
 
 # =========================================================================== Hauptfenster
 
+class ResetDialog(QDialog):
+    """„Alles zurücksetzen“: zeigt genau, was weg wäre, und lässt erst nach Tipp-Bestätigung löschen."""
+
+    def __init__(self, parent: QWidget, see_through: bool = False) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(t("Alles zurücksetzen"))
+        self.resize(760, 640)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        bd = Backdrop(False)
+        outer.addWidget(bd)
+        root = QVBoxLayout(bd)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        box, bl = glass_box()
+        bl.addWidget(label(t("Alles zurücksetzen"), h2=True))
+        bl.addWidget(label(t("Löscht Mods, Script-Mods, Loader und Caches, damit du bei null anfangen kannst. "
+                             "Das ist endgültig, es gibt keinen Papierkorb."), muted=True, wrap=True))
+        self.checks: dict[str, QCheckBox] = {}
+        for key, text in (("mods", "Alle Mods (auch deaktivierte)"),
+                          ("scripts", "Alle Script-Mods, Plugins und Loader (BepInEx, Configuration Manager)"),
+                          ("cache", "Caches des Spiels und von paramod, falls vorhanden")):
+            c = QCheckBox(t(text))
+            c.setChecked(True)
+            c.toggled.connect(lambda _=False: self._update())
+            bl.addWidget(c)
+            self.checks[key] = c
+        root.addWidget(box)
+
+        lst, ll = glass_box(margins=(14, 12, 14, 12))
+        self.summary = label("", h3=True)
+        ll.addWidget(self.summary)
+        self.view = QPlainTextEdit()
+        self.view.setReadOnly(True)
+        self.view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        ll.addWidget(self.view, 1)
+        ll.addWidget(label(t("Bleibt garantiert: Spielstände und Optionen (MySavedGames, Local, MyOptions, "
+                             "MyPremade…), Workshop-Abos (gehören Steam), das Spiel selbst, deine API-Keys und "
+                             "paramod-Einstellungen."), muted=True, wrap=True))
+        root.addWidget(lst, 1)
+
+        conf, cl = glass_box(margins=(14, 12, 14, 12))
+        self.chk_backup = QCheckBox(t("Vorher ein Backup aller Mods speichern (empfohlen)"))
+        self.chk_backup.setChecked(True)
+        cl.addWidget(self.chk_backup)
+        self.word = t("LÖSCHEN")
+        r = QHBoxLayout()
+        r.addWidget(label(t("Zum Bestätigen {word} eintippen:", word=self.word)))
+        self.confirm = QLineEdit()
+        self.confirm.setPlaceholderText(self.word)
+        self.confirm.textChanged.connect(lambda _: self._update_ok())
+        r.addWidget(self.confirm, 1)
+        cl.addLayout(r)
+        r = QHBoxLayout()
+        r.addStretch(1)
+        r.addWidget(button(t("Abbrechen"), self.reject))
+        self.btn_ok = prop(button(t("Endgültig löschen"), self.accept), danger=True)
+        r.addWidget(self.btn_ok)
+        cl.addLayout(r)
+        root.addWidget(conf)
+        self.items: list[dict] = []
+        self._update()
+
+    def groups(self) -> list[str]:
+        return [k for k, c in self.checks.items() if c.isChecked()]
+
+    @staticmethod
+    def _short(p: Path) -> str:
+        """Pfade lesbar machen: ~ statt /home/…, Proton-Prefix statt des halben Laufwerks C:."""
+        s = str(p)
+        marker = "/pfx/drive_c/users/steamuser/AppData/"
+        if marker in s:
+            s = "[Proton] …/AppData/" + s.split(marker, 1)[1]
+        home = str(Path.home())
+        return "~" + s[len(home):] if s.startswith(home + "/") else s
+
+    def _update(self) -> None:
+        try:
+            self.items = reset.plan(self.groups())
+        except Exception as e:  # noqa: BLE001
+            self.items = []
+            self.view.setPlainText(t("Fehler: {e}", e=e))
+        heads = {"mods": t("Mods"), "scripts": t("Script-Mods & Loader"), "cache": t("Caches")}
+        lines = []
+        for g in reset.GROUPS:
+            its = [i for i in self.items if i["group"] == g]
+            if its:
+                lines.append(f"── {heads[g]} ({len(its)}, {human_size(sum(i['bytes'] for i in its))})")
+                lines += [f"   {i['what']}: {self._short(i['path'])}" for i in its]
+                lines.append("")
+        self.view.setPlainText("\n".join(lines) or t("Nichts gefunden. Hier ist schon alles sauber."))
+        total = sum(i["bytes"] for i in self.items)
+        self.summary.setText(t("{n} Einträge, zusammen {size}", n=len(self.items), size=human_size(total)))
+        self.chk_backup.setEnabled(any(g in self.groups() for g in ("mods", "scripts")))
+        self._update_ok()
+
+    def _update_ok(self) -> None:
+        typed = self.confirm.text().strip().casefold()
+        self.btn_ok.setEnabled(bool(self.items) and typed == self.word.casefold())
+
+    def want_backup(self) -> bool:
+        return self.chk_backup.isEnabled() and self.chk_backup.isChecked()
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -1031,8 +1144,6 @@ class MainWindow(QMainWindow):
             self.tab_btns[key] = b
         head.addWidget(tabs)
         head.addStretch(1)
-        self.btn_install = button(t("＋  Mod installieren"), self.install_mod, accent=True)
-        head.addWidget(self.btn_install)
         root.addLayout(head)
 
         self.stack = QStackedWidget()
@@ -1111,7 +1222,11 @@ class MainWindow(QMainWindow):
         self.btn_updates = button(t("Updates prüfen"), self.check_updates)
         self.btn_reload = button("↻", self.rescan)
         self.btn_reload.setToolTip(t("Neu einlesen und prüfen"))
-        for b in (self.btn_folder, self.btn_select, self.btn_backup, self.btn_updates, self.btn_reload):
+        # Früher allein oben rechts im Kopf, jetzt da, wo die anderen Mod-Aktionen auch wohnen.
+        self.btn_install = button(t("＋  Mod installieren"), self.install_mod, accent=True)
+        self.btn_install.setToolTip(t("Zip, .paralives oder .dll von der Platte installieren (Strg+O)"))
+        for b in (self.btn_folder, self.btn_select, self.btn_backup, self.btn_updates, self.btn_reload,
+                  self.btn_install):
             bl.addWidget(b)
         outer.addWidget(bar)
 
@@ -1154,6 +1269,7 @@ class MainWindow(QMainWindow):
                         (Qt.Key_Escape, lambda: self.set_select_mode(False))):
             QShortcut(QKeySequence(key), self.list, fn, context=Qt.WidgetShortcut)
         QShortcut(QKeySequence.Find, self, lambda: (self.show_page("mods"), self.m_query.setFocus()))
+        QShortcut(QKeySequence.Open, self, self.install_mod)
         self.list.installEventFilter(_OnResize(self.list, self._fit_tiles))
         lp.addWidget(self.list, 1)
         self.empty_hint = label("", muted=True, wrap=True)
@@ -1334,7 +1450,7 @@ class MainWindow(QMainWindow):
         self.list.blockSignals(False)
         total = len(self._mods)
         if not total:
-            self.empty_hint.setText(t("Noch keine Mods. Oben rechts auf „Mod installieren“.\n"
+            self.empty_hint.setText(t("Noch keine Mods. Oben in der Leiste auf „＋ Mod installieren“.\n"
                                       "Zip, Ordner, .paralives oder .dll gehen."))
         else:
             self.empty_hint.setText(t("Nichts gefunden für „{q}“. Tippfehler oder einfach nicht da.",
@@ -1643,6 +1759,8 @@ class MainWindow(QMainWindow):
         self.btn_get_update.setEnabled(has_upd)  # Downloads landen in der Warteschlange
         self.btn_updates.setEnabled(idle)
         self.btn_backup.setEnabled(idle)
+        if hasattr(self, "btn_reset"):
+            self.btn_reset.setEnabled(idle)
         if hasattr(self, "b_install"):
             self.b_install.setEnabled(self._browse_item() is not None)
 
@@ -1774,6 +1892,45 @@ class MainWindow(QMainWindow):
         if p and p.exists():
             # D-Bus-Aufruf kann einen Moment hängen, wenn der Dateimanager erst startet: nicht im GUI-Thread.
             threading.Thread(target=pm.reveal_path, args=(p,), daemon=True).start()
+
+    # ------------------------------------------------------------------ Zurücksetzen
+    def reset_all(self) -> None:
+        if self._busy:
+            self.say(t("Erst fertig werden lassen, dann zurücksetzen."))
+            return
+        if reset.game_running():
+            QMessageBox.warning(self, t("Alles zurücksetzen"),
+                                t("Paralives läuft noch. Erst das Spiel beenden, dann zurücksetzen."))
+            return
+        dlg = ResetDialog(self)
+        if dlg.exec() != QDialog.Accepted:
+            self.say(t("Zurücksetzen abgebrochen. Alles noch da."))
+            return
+        items, backup = dlg.items, None
+        if dlg.want_backup():
+            backup, _ = QFileDialog.getSaveFileName(self, t("Backup speichern"),
+                                                    str(Path.home() / bk.default_name()), t("Zip-Archiv (*.zip)"))
+            if not backup:
+                self.say(t("Ohne Backup-Ziel kein Zurücksetzen. Abgebrochen, alles noch da."))
+                return
+
+        def job():
+            with nx._Lock():
+                saved = bk.export_backup(backup, progress=self._progress) if backup else None
+                return saved, reset.execute(items, progress=self._progress)
+
+        def done(r):
+            saved, res = r
+            msg = t("Zurückgesetzt: {n} Einträge gelöscht, {size} frei.", n=res["removed"],
+                    size=human_size(res["bytes"]))
+            if saved:
+                msg += " " + t("Backup: {path}", path=saved["path"])
+            if res["errors"]:
+                lines = "\n".join(f"• {p}: {e}" for p, e in res["errors"][:15])
+                QTimer.singleShot(0, lambda: QMessageBox.warning(
+                    self, t("Alles zurücksetzen"), t("Nicht alles ließ sich löschen:") + f"\n{lines}"))
+            return msg
+        self._run(t("Setze alles zurück …"), job, done=done)
 
     # ------------------------------------------------------------------ Backup
     def _backup_menu(self) -> None:
@@ -2732,6 +2889,20 @@ class MainWindow(QMainWindow):
         txt.setWordWrap(True)
         al.addWidget(txt)
         lay.addWidget(a)
+
+        rs, rsl = glass_box()
+        rsl.addWidget(label(t("Alles zurücksetzen"), h2=True))
+        txt = label(t("Wenn gar nichts mehr geht: alle Mods, Script-Mods, Loader (BepInEx, Configuration "
+                      "Manager) und Caches löschen und bei null anfangen. Spielstände bleiben. Du siehst "
+                      "vorher genau, was weg wäre."), muted=True)
+        txt.setWordWrap(True)
+        rsl.addWidget(txt)
+        r = QHBoxLayout()
+        r.addStretch(1)
+        self.btn_reset = prop(button(t("Alles zurücksetzen …"), self.reset_all), danger=True)
+        r.addWidget(self.btn_reset)
+        rsl.addLayout(r)
+        lay.addWidget(rs)
 
         i, il = glass_box()
         self.detect_lbl = label("", muted=True)
