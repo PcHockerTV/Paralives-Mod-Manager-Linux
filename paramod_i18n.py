@@ -644,8 +644,6 @@ EN.update({
         "Downloading {x0} from GitHub …",
     "\n{x0} {v} installiert.":
         "\n{x0} {v} installed.",
-    "paramod – Paralives Mod Manager":
-        "paramod – Paralives Mod Manager",
     "Installiere {name} …":
         "Installing {name} …",
     "Nexus-Link oder Mod-ID für „{x0}“:\nz. B. https://www.nexusmods.com/paralives/mods/123":

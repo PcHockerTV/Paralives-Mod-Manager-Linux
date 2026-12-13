@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=paramod
+Name=ParaMod
 GenericName=Paralives Mod Manager
 Comment=Mods, BepInEx und Loader für Paralives (Proton) verwalten
 Exec=@EXEC@

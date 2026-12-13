@@ -46,7 +46,7 @@ def open_path(path: Path) -> None:
 class App(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title(t("paramod – Paralives Mod Manager"))
+        self.title("ParaMod – Paralives Mod Manager")
         self.geometry("980x780")
         self.minsize(760, 560)
         self.configure(bg=BG)

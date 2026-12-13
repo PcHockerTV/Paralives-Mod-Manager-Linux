@@ -2,6 +2,10 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.8.1 (2026-12-13)
+- Anzeigename **ParaMod** (Fenster, Kopf, Startmenü). Befehl, Paket und Ordner heißen weiter `paramod`.
+- Tab-Leiste sitzt jetzt exakt in der Mitte, „Paralives Mod Manager · Version“ steht unten rechts.
+
 ## 0.8.0 (2026-12-13)
 Einheitlicher Glas-Look und ein großer roter Knopf für Tage, an denen nichts mehr geht.
 - **Alles zurücksetzen** unter Einstellungen: löscht auf Wunsch alle Mods (auch deaktivierte), alle
