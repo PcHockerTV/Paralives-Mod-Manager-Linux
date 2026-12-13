@@ -17,6 +17,7 @@ Ein Release entsteht automatisch, sobald ein Tag `v<version>` gepusht wird
    werden als **Pre-Release** markiert.
 
 Lokal testen: `scripts/build-release.sh` (Archiv in `dist/`) und `scripts/release-notes.sh <version>`.
-Gibt's das Release schon, lädt „Run workflow“ mit dem Tag das Archiv neu hoch.
+Ohne Terminal: auf GitHub **Actions → Release → Run workflow**, Tag eintragen (z. B. `v0.9.0`), starten.
+Fehlt der Tag, wird er auf dem gewählten Branch angelegt; gibt's das Release schon, wird nur das Archiv neu hochgeladen.
 
 Später denkbar: AppImage oder Flatpak (fürs Steam Deck bequemer). Ist noch nicht gebaut.
