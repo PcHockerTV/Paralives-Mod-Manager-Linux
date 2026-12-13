@@ -105,6 +105,7 @@ QFrame#selbar { background: rgba(255,255,255,14); border: 1px solid rgba(255,255
 QFrame#problem { background: rgba(255,255,255,13); border: 1px solid rgba(255,255,255,34); border-radius: 14px; }
 QFrame#problem[level="error"] { border-color: rgba(239,111,111,150); background: rgba(239,111,111,22); }
 QFrame#problem[level="warn"] { border-color: rgba(240,179,91,130); }
+QFrame#problem[ignored="true"] { background: rgba(255,255,255,6); border: 1px dashed rgba(255,255,255,40); }
 QLineEdit { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
   padding: 7px 10px; selection-background-color: rgba(124,156,255,160); }
 QLineEdit:focus { border-color: rgba(150,178,255,200); }
@@ -1176,6 +1177,7 @@ class MainWindow(QMainWindow):
         self._sizes: dict[str, int] = {}
         self._problems: list[dict] = []
         self._issues: dict[str, str] = {}   # mod-name -> schlimmstes Level (error/warn)
+        self._show_ignored = False           # Konflikte-Reiter: ignorierte trotzdem zeigen
         self._check_token = 0
         self._tile_w = TILE.width()
         # Stöbern
@@ -1456,6 +1458,12 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         self.p_head = label("", h2=True)
         head.addWidget(self.p_head, 1)
+        self.cb_ignored = QCheckBox(t("Ignorierte anzeigen"))
+        self.cb_ignored.setCursor(Qt.PointingHandCursor)
+        self.cb_ignored.setToolTip(t("Ausgeblendete Probleme wieder in der Liste zeigen, um das Ignorieren aufzuheben."))
+        self.cb_ignored.toggled.connect(self._toggle_show_ignored)
+        head.addWidget(self.cb_ignored)
+        head.addSpacing(6)
         head.addWidget(button(t("Neu prüfen"), self.run_check))
         v.addLayout(head)
         self.p_area, self.p_lay = self._scroll_page()
@@ -1633,15 +1641,19 @@ class MainWindow(QMainWindow):
         else:
             self._problems = res["problems"]
             self._sizes = res["sizes"]
+        self._apply_problems()
+
+    def _apply_problems(self) -> None:
+        """Zähler, „!“-Markierungen und Liste aus self._problems neu aufbauen (ignorierte zählen nicht)."""
         rank = {"error": 0, "warn": 1, "info": 2}
         self._issues = {}
         for pr in self._problems:
-            if pr["level"] == "info":
+            if pr["level"] == "info" or pr.get("ignored"):
                 continue
             for n in pr["mods"]:
                 if rank[pr["level"]] < rank.get(self._issues.get(n, "info"), 9):
                     self._issues[n] = pr["level"]
-        serious = sum(1 for pr in self._problems if pr["level"] != "info")
+        serious = sum(1 for pr in self._problems if pr["level"] != "info" and not pr.get("ignored"))
         self.sub_btns["problems"].setText(t("Konflikte") + (f"  {serious}" if serious else ""))
         self.sub_btns["problems"].setProperty("alert", bool(serious))
         self.sub_btns["problems"].style().polish(self.sub_btns["problems"])
@@ -1659,15 +1671,24 @@ class MainWindow(QMainWindow):
             if w is not None:
                 w.setParent(None)  # sofort weg, nicht erst beim nächsten Event-Loop-Durchlauf
                 w.deleteLater()
-        probs = self._problems
-        serious = sum(1 for pr in probs if pr["level"] != "info")
-        if not probs:
-            self.p_head.setText(t("Keine Probleme gefunden"))
+        active = [pr for pr in self._problems if not pr.get("ignored")]
+        n_ign = len(self._problems) - len(active)
+        probs = self._problems if self._show_ignored else active
+        serious = sum(1 for pr in active if pr["level"] != "info")
+        if not active:
+            head = t("Keine Probleme gefunden")
         else:
-            self.p_head.setText(t("{n} Problem(e), {i} Hinweis(e)", n=serious, i=len(probs) - serious))
-        if not probs:
+            head = t("{n} Problem(e), {i} Hinweis(e)", n=serious, i=len(active) - serious)
+        if n_ign:
+            head += "  ·  " + t("{n} ignoriert", n=n_ign)
+        self.p_head.setText(head)
+        self.cb_ignored.setVisible(bool(n_ign) or self._show_ignored)
+        if not active and not n_ign:
             lay.addWidget(label(t("Alles, was paramod prüfen kann, sieht gut aus. Was nicht heißt, dass das Spiel "
                                   "das genauso sieht."), muted=True, wrap=True))
+        elif not active and not self._show_ignored:
+            lay.addWidget(label(t("Nichts mehr offen. Den Rest hast du ignoriert, und ich tu jetzt so, als "
+                                  "wäre das eine gute Idee gewesen."), muted=True, wrap=True))
         for pr in probs:
             lay.addWidget(self._problem_card(pr))
         lay.addSpacing(6)
@@ -1676,16 +1697,20 @@ class MainWindow(QMainWindow):
         lay.addStretch(1)
 
     def _problem_card(self, pr: dict) -> QWidget:
-        card = prop(QFrame(), level=pr["level"])
+        card = prop(QFrame(), level=pr["level"], ignored=bool(pr.get("ignored")))
         card.setObjectName("problem")
         cl = QVBoxLayout(card)
         cl.setContentsMargins(14, 10, 12, 12)
         cl.setSpacing(4)
         top = QHBoxLayout()
         tag_text = {"error": "Kritisch", "warn": "Warnung", "info": "Hinweis"}[pr["level"]]
-        tag = label(t(tag_text))
-        c = LEVEL_COLOR[pr["level"]]
-        tag.setStyleSheet(f"color: rgb({c.red()},{c.green()},{c.blue()}); font-weight: 700;")
+        if pr.get("ignored"):
+            tag = label(t("Ignoriert"), muted=True)
+            tag.setStyleSheet("font-weight: 700;")
+        else:
+            tag = label(t(tag_text))
+            c = LEVEL_COLOR[pr["level"]]
+            tag.setStyleSheet(f"color: rgb({c.red()},{c.green()},{c.blue()}); font-weight: 700;")
         top.addWidget(tag)
         top.addWidget(label(pr["title"], h3=True), 1)
         mods = [n for n in pr["mods"] if n in self._mods]
@@ -1698,11 +1723,33 @@ class MainWindow(QMainWindow):
             top.addWidget(button(t("Log öffnen"), self._open_bepinex_log))
         if mods:
             top.addWidget(button(t("Zeigen"), lambda _=False, ms=mods: self.show_mods(ms)))
+        if pr.get("key"):
+            if pr.get("ignored"):
+                b = button(t("Nicht mehr ignorieren"), lambda _=False, p=pr: self._set_ignored(p, False))
+            else:
+                b = button(t("Ignorieren"), lambda _=False, p=pr: self._set_ignored(p, True))
+                b.setToolTip(t("Aus der Liste nehmen. Ändert sich das Problem (andere Datei, Mod-Update …), "
+                               "taucht es wieder auf."))
+            top.addWidget(b)
         cl.addLayout(top)
         d = label(pr["detail"], wrap=True)
         d.setTextInteractionFlags(Qt.TextSelectableByMouse)
         cl.addWidget(d)
         return card
+
+    def _set_ignored(self, pr: dict, on: bool) -> None:
+        try:
+            chk.ignore(pr) if on else chk.unignore(pr["key"])
+        except OSError as e:
+            self.say(t("Konnte nicht speichern: {e}", e=e))
+            return
+        pr["ignored"] = on
+        self.say(t("Ignoriert: {x}", x=pr["title"]) if on else t("Wieder sichtbar: {x}", x=pr["title"]))
+        self._apply_problems()
+
+    def _toggle_show_ignored(self, on: bool) -> None:
+        self._show_ignored = on
+        self._render_problems()
 
     def show_mods(self, names: list[str]) -> None:
         """Aus dem Konflikte-Reiter: betroffene Mods in „Alle Mods“ markieren."""
@@ -1796,7 +1843,8 @@ class MainWindow(QMainWindow):
         else:
             src = m["update_url"] or t("Lokal installiert, keine Quelle verknüpft.")
         self.d_source.setText(src)
-        issues = [pr for pr in self._problems if m["name"] in pr["mods"] and pr["kind"] != "update"]
+        issues = [pr for pr in self._problems
+                  if m["name"] in pr["mods"] and pr["kind"] != "update" and not pr.get("ignored")]
         if issues:
             worst = min(issues, key=lambda pr: ("error", "warn", "info").index(pr["level"]))["level"]
             c = LEVEL_COLOR[worst]

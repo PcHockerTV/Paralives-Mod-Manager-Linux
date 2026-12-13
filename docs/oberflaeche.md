@@ -57,7 +57,10 @@ die landen als Fehler unter „Downloads“.
   selbst. **Einspielen** fragt, ob schon vorhandene Mods bleiben oder überschrieben werden; fehlt BepInEx für
   Script-Mods, holt paramod es dazu.
 - **Konflikte:** prüft nach jeder Änderung im Hintergrund. Betroffene Mods tragen ein „!“ am Bild, „Zeigen“
-  markiert sie in der Liste.
+  markiert sie in der Liste. **Ignorieren** nimmt ein Problem aus der Liste (zählt nicht mehr, kein „!“),
+  „Ignorierte anzeigen“ holt es zurück, dort gibt's „Nicht mehr ignorieren“. Gemerkt wird das in
+  `~/.local/share/paramod/state.json` und es wandert mit ins Backup. Ändert sich das Problem (Mod-Update,
+  andere Datei betroffen, neue Fehler im BepInEx-Log), taucht es von selbst wieder auf.
 
   | Prüfung | Wie |
   |---|---|

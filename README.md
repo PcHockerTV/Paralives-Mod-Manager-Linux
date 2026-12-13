@@ -39,7 +39,8 @@ Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief
   auch viele auf einmal. Suche, Listen- oder Kachelansicht, eigene Anzeigenamen (Updates laufen weiter),
   „Im Ordner anzeigen“. Auch Mods, die nicht über paramod kamen (Workshop, von Hand kopiert), tauchen auf.
 - **Konflikte finden:** doppelte Mods, fehlendes BepInEx, leere/kaputte Ordner, gleiche Dateien in mehreren
-  Mods, veraltete Mods, Fehler aus dem BepInEx-Log. Und eine ehrliche Liste, was sich nicht erkennen lässt.
+  Mods, veraltete Mods, Fehler aus dem BepInEx-Log. Harmloses lässt sich ignorieren (kommt
+  wieder, sobald es sich ändert). Und eine ehrliche Liste, was sich nicht erkennen lässt.
 - **Backup:** alle Mods samt eigenen Namen und Quelle (Nexus/CurseForge) als Zip sichern und wieder einspielen.
 - **Alles zurücksetzen** (Einstellungen oder `paramod reset`): Mods, Script-Mods, BepInEx samt Configuration Manager und Caches löschen, um bei null anzufangen. Zeigt vorher die komplette Liste, bietet ein Backup an und lässt Spielstände, Workshop-Abos und API-Keys in Ruhe.
 - **Script-Mods & BepInEx:** erkennt Script-Mods und Frameworks, holt BepInEx 5 automatisch dazu und

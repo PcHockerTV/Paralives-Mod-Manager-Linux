@@ -2,6 +2,20 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.10.0 (2026-12-13)
+Für Konflikte, die man kennt und mit denen man leben kann.
+- **Konflikte ignorieren:** Jede Karte im Konflikte-Reiter hat einen Knopf „Ignorieren“. Das Problem
+  verschwindet aus der Liste, zählt nicht mehr im Reiter und die Mod verliert ihr „!“.
+- **„Ignorierte anzeigen“** (erscheint, sobald etwas ignoriert ist) zeigt sie gestrichelt wieder an, mit
+  „Nicht mehr ignorieren“ zum Zurückholen.
+- **Kommt wieder, wenn's sich ändert:** Gemerkt wird ein Fingerabdruck aus Art des Problems, betroffener
+  Datei/Kennung und Inhalt der beteiligten Mods (Dateinamen, Größen, Version). Mod-Update, eine andere
+  doppelte DLL, eine neue Update-Version oder neue Fehler im BepInEx-Log = neuer Abdruck = wieder sichtbar.
+- Gespeichert in `~/.local/share/paramod/state.json` (`ignored_problems`), wandert mit ins **Backup** und wird
+  beim Einspielen übernommen. Einträge, deren Mods es nicht mehr gibt, räumt paramod selbst weg.
+- CLI: `paramod check` lässt ignorierte weg und sagt, wie viele, `--all` zeigt sie mit `[IGN]`,
+  `--unignore-all` holt alle zurück.
+
 ## 0.9.0 (2026-12-13)
 - **Drag & Drop:** Zips, `.paralives`-Dateien, `.dll`s und Mod-Ordner aufs Fenster ziehen = installieren,
   genau wie „＋ Mod installieren“ (Warteschlange, Überschreiben-Nachfrage). Mehrere auf einmal gehen.
