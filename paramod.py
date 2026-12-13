@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -1031,6 +1031,11 @@ def main(argv=None) -> None:
     for cmd, h in (("open", t("Workshop-Seite im Steam-Client öffnen")),
                    ("unsubscribe", t("Workshop-Seite öffnen, dort „Abonniert“ anklicken = kündigen"))):
         wsub.add_parser(cmd, help=h).add_argument("id")
+    rsp = sub.add_parser("reset", help=t("Alles löschen (Mods, Script-Mods, Loader, Caches), Spielstände bleiben"))
+    rsp.add_argument("--only", nargs="+", choices=["mods", "scripts", "cache"],
+                     help=t("nur diese Gruppen (Standard: alle)"))
+    rsp.add_argument("--yes", action="store_true", help=t("wirklich löschen (ohne: nur anzeigen)"))
+    rsp.add_argument("--backup", help=t("vorher alle Mods in diese Zip sichern"))
     sub.add_parser("where", help=t("Erkannte Pfade anzeigen"))
     gp = sub.add_parser("gui", help=t("Grafische Oberfläche starten"))
     gp.add_argument("--tk", action="store_true", help=t("schlichte Tkinter-Oberfläche statt Qt erzwingen"))
@@ -1105,6 +1110,28 @@ def _run(args, md, gd) -> None:
             print(t("Eingespielt: {n} Mods.", n=len(res["restored"])))
             for n, why in res["skipped"]:
                 print(t("  übersprungen: {n} ({why})", n=n, why=why))
+    elif args.cmd == "reset":
+        import paramod_reset as rs
+        items = rs.plan(args.only or rs.GROUPS, md, gd)
+        for it in items:
+            print(f"  [{it['group']}] {it['path']}  ({rs.human_size(it['bytes'])}, {it['what']})")
+        total = rs.human_size(sum(i["bytes"] for i in items))
+        print(t("{n} Einträge, zusammen {size}", n=len(items), size=total))
+        if not items or not args.yes:
+            if items:
+                print(t("Nur angezeigt. Mit --yes wird wirklich gelöscht. Spielstände bleiben immer."))
+            return
+        if rs.game_running():
+            raise ParamodError(t("Paralives läuft noch. Erst das Spiel beenden, dann zurücksetzen."))
+        if args.backup:
+            import paramod_backup as bk
+            res = bk.export_backup(Path(args.backup), md, gd, progress=_cli_progress)
+            print(t("\nGesichert: {n} Mods in {path}", n=res["mods"], path=res["path"]))
+        res = rs.execute(items, md, gd)
+        print(t("Zurückgesetzt: {n} Einträge gelöscht, {size} frei.", n=res["removed"],
+                size=rs.human_size(res["bytes"])))
+        for p, e in res["errors"]:
+            print(t("  nicht gelöscht: {p} ({e})", p=p, e=e))
     elif args.cmd == "list":
         mods = list_mods(md, gd)
         if not mods:
