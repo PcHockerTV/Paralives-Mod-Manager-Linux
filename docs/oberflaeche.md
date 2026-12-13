@@ -15,10 +15,12 @@ Wer will, schaltet unter Einstellungen → Aussehen „Echter Durchblick“ ein:
 unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
 
 ## Tabs
-- **Mods:** Liste aller Mods, Script-Mods und Workshop-Abos (mit Titel) mit **Vorschaubild**, rechts ein
-  Detailbereich mit großem Bild. Doppelklick schaltet an/aus, „Mod installieren“ nimmt Zip, Ordner,
-  `.paralives` oder `.dll`. Rechtsklick: Nexus-Seite, mit Nexus verknüpfen, Update holen, bei Workshop-Mods
-  „Abo kündigen“. „Updates prüfen“ fragt Nexus und CurseForge.
+- **Mods:** alle Mods, Script-Mods und Workshop-Abos (mit Titel) mit **Vorschaubild**, rechts ein
+  Detailbereich mit großem Bild. Oben: Suche (`Strg+F`), Umschalter **Liste/Kacheln** (wird gemerkt),
+  Mods-Ordner öffnen, **Auswählen**, **Backup**, „Updates prüfen“ und Neu einlesen. Jede Mod hat einen
+  eigenen An/Aus-Schalter und zeigt ihre Größe; Doppelklick schaltet auch. Rechtsklick: Umbenennen,
+  Ordner öffnen, Im Ordner anzeigen, Nexus-/CurseForge-Seite, mit Nexus verknüpfen, Update holen, bei
+  Workshop-Mods „Abo kündigen“. Details siehe [Mods-Tab](#mods-tab).
 - **Stöbern:** Mods von Nexus Mods und CurseForge direkt in paramod suchen, mit Bildern, Kategorien und
   Sortierung (beliebt, Downloads, neu, aktualisiert, Name). Rechts Details, darunter „Installieren“ bzw.
   „Über Nexus laden“ und „Seite öffnen“. Bereits installierte Mods sind markiert.
@@ -27,6 +29,37 @@ unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
   („Alles Empfohlene installieren“), dazu ein Check, ob die Steam-Startoption gesetzt ist (mit Kopier-Knopf).
 - **Einstellungen:** Pfade überschreiben, falls die Erkennung danebenliegt. Nexus- und CurseForge-API-Key
   eintragen und paramod als Öffner für `nxm://`-Links eintragen.
+
+## Mods-Tab
+- **Mehrere auf einmal:** „Auswählen“ macht Häkchen sichtbar, ein Klick hakt an/ab, unten gibt's „Alle“,
+  Aktivieren, Deaktivieren und Löschen. Ohne den Modus geht's wie gewohnt mit Strg/Shift. `Esc` beendet ihn.
+- **Umbenennen** (`F2`): ändert nur den Anzeigenamen in paramods Notizen (`state.json` → `labels`). Ordner,
+  Datei und Nexus-/CurseForge-IDs bleiben, also finden Updates die Mod weiter. Bringt ein Update einen neuen
+  Ordnernamen mit, wandert der Anzeigename mit. Leer lassen = Originalname.
+- **Im Ordner anzeigen:** öffnet den Dateimanager und markiert die Mod (über den Freedesktop-Standard
+  `org.freedesktop.FileManager1.ShowItems`, das können Dolphin, Nautilus, Nemo, Thunar, Caja …). Klappt das
+  nicht, geht wenigstens der Ordner drumherum auf.
+- **Backup → Exportieren:** eine Zip mit allen Mods (an und aus), dazu `paramod-backup.json` mit Art, an/aus,
+  eigenem Namen und den Infos zur Quelle (Nexus-/CurseForge-ID, Datei, Version). Nicht drin: Workshop-Mods
+  (gehören Steam, nur ihre eigenen Namen kommen mit), Spielstände (`Local.mod`, `My*.mod`) und BepInEx
+  selbst. **Einspielen** fragt, ob schon vorhandene Mods bleiben oder überschrieben werden; fehlt BepInEx für
+  Script-Mods, holt paramod es dazu.
+- **Konflikte:** prüft nach jeder Änderung im Hintergrund. Betroffene Mods tragen ein „!“ am Bild, „Zeigen“
+  markiert sie in der Liste.
+
+  | Prüfung | Wie |
+  |---|---|
+  | Doppelt installiert | gleiche Nexus- oder CurseForge-ID, exakt gleicher Inhalt, oder fast gleicher Name (nur Versionsanhängsel/„(1)“ anders) |
+  | Gleichzeitig an und aus | dieselbe Mod liegt im Spiel und auf paramods Parkplatz |
+  | BepInEx fehlt / Startoption fehlt | aktive Script-Mods, aber kein BepInEx bzw. keine `WINEDLLOVERRIDES`-Startoption in Steam |
+  | Leer oder kaputt | leerer Ordner, 0-Byte-Datei, Script-Mod ohne `.dll`, Ordner im gleichnamigen Ordner, Framework-Mod ohne Dateien |
+  | Gleiche Dateien | dieselbe DLL in mehreren Plugins (oder schon im Configuration Manager), Framework-Mods mit denselben Dateien im Spielordner |
+  | Veraltet | Nexus oder CurseForge kennt eine neuere Datei (nach „Updates prüfen“) |
+  | BepInEx-Log | `Error`/`Fatal`-Zeilen aus `BepInEx/LogOutput.log` vom letzten Spielstart, wenn möglich einer Mod zugeordnet |
+
+  **Nicht erkennbar** (und das steht auch so in der Oberfläche): ob eine Mod zur Spielversion passt, ob zwei
+  normale Mods dieselben Spielinhalte ändern (Paralives' Mod-Format ist nicht dokumentiert, paramod sieht nur
+  Dateien), Fehler, die das Spiel nirgends hinschreibt, und ob eine Workshop-Mod im Spiel an oder aus ist.
 
 ## Vorschaubilder
 Woher, in dieser Reihenfolge:
@@ -41,6 +74,10 @@ Kein Bild? Dann gibt's eine Farbfläche mit Anfangsbuchstaben. Heruntergeladene 
 
 ## Screenshots
 ![Mods](screenshot-mods.png)
+
+![Mods als Kacheln, mehrere ausgewählt (Beispieldaten)](screenshot-mods-tiles.png)
+
+![Konflikte (Beispieldaten)](screenshot-conflicts.png)
 
 ![Stöbern (Beispieldaten)](screenshot-browse.png)
 

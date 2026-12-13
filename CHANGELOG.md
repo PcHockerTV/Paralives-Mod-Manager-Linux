@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.7.0 (2026-12-13)
+Der Mods-Tab ist erwachsen geworden (also: etwas weniger chaotisch).
+- **Suche** über Name, eigenen Namen, Nexus-/CurseForge-Titel und Autor. `Strg+F` springt hin.
+- **Liste oder Kacheln** umschaltbar, die Wahl bleibt gespeichert. Jede Mod hat jetzt einen eigenen
+  An/Aus-Schalter und zeigt ihre Größe.
+- **Auswählen:** mehrere Mods anhaken (oder wie gehabt mit Strg/Shift), unten „Alle“, Aktivieren,
+  Deaktivieren, Löschen.
+- **Umbenennen** (F2, Rechtsklick oder Detailbereich): nur der Anzeigename ändert sich. Ordner, Datei und
+  Nexus-/CurseForge-Verknüpfung bleiben, Updates finden die Mod weiter; ein Update unter neuem
+  Ordnernamen nimmt den Namen mit.
+- **Im Ordner anzeigen:** öffnet den Dateimanager mit der Mod markiert (Freedesktop-`ShowItems`, sonst
+  den Elternordner). „Ordner öffnen“ gibt's weiterhin.
+- **Backup:** Export als Zip mit allen Mods (an und aus), eigenen Namen und Quelle (Nexus-/CurseForge-IDs,
+  Version), Import mit Wahl „vorhandene behalten“ oder „überschreiben“. Workshop-Mods und Spielstände
+  bleiben draußen. Auch per `paramod backup export/import`.
+- **Konflikte-Reiter:** doppelte Mods, Script-Mods ohne BepInEx, fehlende Steam-Startoption, leere oder
+  doppelt verschachtelte Ordner, gleiche DLL in mehreren Plugins, Framework-Mods, die sich Dateien
+  überschreiben, verfügbare Updates und Fehler aus dem BepInEx-Log. Darunter steht ehrlich, was paramod
+  nicht erkennen kann. Betroffene Mods tragen ein „!“. Auch per `paramod check`.
+
 ## 0.6.1 (2026-12-12)
 - Nach einem Update holt der Start nicht mehr die noch laufende alte Version nach vorn: die alte Oberfläche macht Platz, `install.sh` beendet sie.
 

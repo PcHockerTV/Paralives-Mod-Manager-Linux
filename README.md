@@ -2,7 +2,8 @@
 
 > **English summary:** `paramod` is an open-source, Linux-first mod manager for
 > [Paralives](https://store.steampowered.com/app/1118520/Paralives/) running via Steam/Proton.
-> It finds the mod folder inside the Proton prefix, installs/enables/disables/removes mods, installs
+> It finds the mod folder inside the Proton prefix, installs/enables/disables/removes mods (one or many at once,
+> with search, list/tile view, custom display names, conflict checks and zip backups), installs
 > BepInEx 5 and the BepInEx Configuration Manager from their official GitHub releases, and comes with a
 > Qt GUI (PySide6) with mod preview images (Tkinter fallback). It checks for mod updates via the official
 > **Nexus Mods** and **CurseForge** APIs, handles Nexus "Mod Manager Download" (`nxm://`) links on Linux
@@ -26,15 +27,19 @@
 Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief im Wine-Prefix.
 `paramod` nimmt dir die Sucherei ab: mit Glas-Oberfläche oder von der Kommandozeile aus.
 
-**Status:** früher Prototyp, aktuell v0.5.3 ([Versionsverlauf](CHANGELOG.md)). Python 3.9+.
+**Status:** früher Prototyp, aktuell v0.7.0 ([Versionsverlauf](CHANGELOG.md)). Python 3.9+.
 
 ![Mods](docs/screenshot-mods.png)
 
 ## Was es kann
 - **Findet alles selbst:** Steam (nativ, Flatpak, Snap) samt Zusatzbibliotheken, den Proton-Prefix
   `compatdata/1118520` und darin den Mods-Ordner. Liegt die Erkennung daneben, Pfad in den Einstellungen setzen.
-- **Mods verwalten:** installieren aus Zip, Ordner, `.paralives` oder `.dll`, an/aus schalten, entfernen.
-  Auch Mods, die nicht über paramod kamen (Workshop, von Hand kopiert), tauchen auf.
+- **Mods verwalten:** installieren aus Zip, Ordner, `.paralives` oder `.dll`, an/aus schalten, entfernen,
+  auch viele auf einmal. Suche, Listen- oder Kachelansicht, eigene Anzeigenamen (Updates laufen weiter),
+  „Im Ordner anzeigen“. Auch Mods, die nicht über paramod kamen (Workshop, von Hand kopiert), tauchen auf.
+- **Konflikte finden:** doppelte Mods, fehlendes BepInEx, leere/kaputte Ordner, gleiche Dateien in mehreren
+  Mods, veraltete Mods, Fehler aus dem BepInEx-Log. Und eine ehrliche Liste, was sich nicht erkennen lässt.
+- **Backup:** alle Mods samt eigenen Namen und Quelle (Nexus/CurseForge) als Zip sichern und wieder einspielen.
 - **Script-Mods & BepInEx:** erkennt Script-Mods und Frameworks, holt BepInEx 5 automatisch dazu und
   installiert auf Wunsch den Configuration Manager. Mehr in [docs/bepinex.md](docs/bepinex.md).
 - **Stöbern:** Mods von Nexus Mods und CurseForge direkt in paramod suchen, mit Bildern, Kategorien und

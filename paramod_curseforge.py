@@ -261,6 +261,7 @@ def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
     name = pm.install_mod(archive, version=f.get("displayName"), update_url=url, force=True,
                           progress=progress, extra={"curseforge": meta})
     if predecessor and predecessor != name:
+        pm.move_label(predecessor, name)  # eigener Anzeigename überlebt das Update
         pm.remove_mod(predecessor)
     if not was_enabled:
         try:

@@ -18,12 +18,13 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
                             Signal)
-from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage,
+from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
 from PySide6.QtNetwork import QLocalServer
@@ -36,7 +37,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
+import paramod_backup as bk  # noqa: E402
 import paramod_browse as br  # noqa: E402
+import paramod_check as chk  # noqa: E402
 import paramod_curseforge as cf  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
@@ -57,6 +60,7 @@ QMainWindow, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget { back
 QLabel[muted="true"] { color: rgba(244,246,252,150); }
 QLabel[h1="true"] { font-size: 19pt; font-weight: 700; }
 QLabel[h2="true"] { font-size: 12pt; font-weight: 650; }
+QLabel[h3="true"] { font-weight: 650; }
 QPushButton {
   background: rgba(255,255,255,26); border: 1px solid rgba(255,255,255,46);
   border-top-color: rgba(255,255,255,80); border-radius: 14px; padding: 7px 16px;
@@ -71,11 +75,23 @@ QPushButton[accent="true"] {
 }
 QPushButton[accent="true"]:hover { background: rgba(165,190,255,245); }
 QPushButton[accent="true"]:disabled { background: rgba(124,156,255,60); color: rgba(13,18,38,140); }
+QPushButton:checked { background: rgba(124,156,255,110); border-color: rgba(170,195,255,200); color: white; }
+QPushButton[danger="true"] { background: rgba(222,92,92,205); border: 1px solid rgba(255,255,255,90);
+  color: white; font-weight: 600; }
+QPushButton[danger="true"]:hover { background: rgba(236,112,112,235); }
+QPushButton[danger="true"]:disabled { background: rgba(222,92,92,55); color: rgba(255,255,255,110); }
 QPushButton[tab="true"] { background: transparent; border: 1px solid transparent; border-radius: 16px;
   padding: 7px 20px; color: rgba(244,246,252,165); }
 QPushButton[tab="true"]:hover { color: white; background: rgba(255,255,255,20); }
 QPushButton[tab="true"]:checked { color: white; background: rgba(255,255,255,52);
   border: 1px solid rgba(255,255,255,90); }
+QPushButton[icon="true"] { padding: 7px 13px; }
+QPushButton[alert="true"] { color: rgb(240,179,91); }
+QPushButton[alert="true"]:checked { color: rgb(255,205,130); }
+QFrame#selbar { background: rgba(255,255,255,14); border: 1px solid rgba(255,255,255,40); border-radius: 16px; }
+QFrame#problem { background: rgba(255,255,255,13); border: 1px solid rgba(255,255,255,34); border-radius: 14px; }
+QFrame#problem[level="error"] { border-color: rgba(239,111,111,150); background: rgba(239,111,111,22); }
+QFrame#problem[level="warn"] { border-color: rgba(240,179,91,130); }
 QLineEdit { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
   padding: 7px 10px; selection-background-color: rgba(124,156,255,160); }
 QLineEdit:focus { border-color: rgba(150,178,255,200); }
@@ -457,18 +473,164 @@ class PreviewJob(QRunnable):
             self.bridge.preview.emit(m["name"], str(path or ""))
 
 
-# =========================================================================== Mod-Liste
+# =========================================================================== Mod-Liste & -Kacheln
 
 THUMB = QSize(128, 72)
+TILE = QSize(224, 216)
+TILE_IMG = QSize(208, 117)
+SWITCH = QSize(38, 22)
+LEVEL_COLOR = {"error": BAD, "warn": WARN, "info": ACCENT}
 
 
-class ModDelegate(QStyledItemDelegate):
+def paint_switch(p: QPainter, rect: QRectF, on: bool, live: bool = True) -> None:
+    """Kippschalter wie im Systemmenü: grün = an. live=False (Workshop): blass, weil nur im Spiel schaltbar."""
+    p.setBrush(Qt.NoBrush)  # drawPath füllt sonst mit dem Pinsel vom letzten Aufruf
+    path = QPainterPath()
+    path.addRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+    col = QColor(72, 178, 132, 235) if on else QColor(255, 255, 255, 38)
+    if not live:
+        col.setAlpha(col.alpha() // 2)
+    p.fillPath(path, col)
+    p.setPen(QPen(QColor(255, 255, 255, 80 if live else 40), 1))
+    p.drawPath(path)
+    d = rect.height() - 6
+    x = rect.right() - 3 - d if on else rect.left() + 3
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(255, 255, 255, 245 if live else 150))
+    p.drawEllipse(QRectF(x, rect.top() + 3, d, d))
+    p.setBrush(Qt.NoBrush)
+
+
+def paint_check(p: QPainter, rect: QRectF, checked: bool) -> None:
+    p.setBrush(Qt.NoBrush)
+    path = QPainterPath()
+    path.addRoundedRect(rect, 6, 6)
+    p.fillPath(path, QColor(124, 156, 255, 235) if checked else QColor(10, 12, 24, 120))
+    p.setPen(QPen(QColor(255, 255, 255, 200 if checked else 150), 1.2))
+    p.drawPath(path)
+    if checked:
+        p.setPen(QPen(QColor(13, 18, 38), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        c = rect.center()
+        tick = QPainterPath()
+        tick.moveTo(c.x() - rect.width() * 0.25, c.y())
+        tick.lineTo(c.x() - rect.width() * 0.06, c.y() + rect.height() * 0.2)
+        tick.lineTo(c.x() + rect.width() * 0.27, c.y() - rect.height() * 0.2)
+        p.drawPath(tick)
+
+
+def paint_pill(p: QPainter, rect: QRectF, text: str, color: QColor, solid: bool = False) -> None:
+    """Kleines Etikett. solid: dunkler Grund, damit es auch über Bildern lesbar bleibt."""
+    p.setBrush(Qt.NoBrush)
+    bp = QPainterPath()
+    bp.addRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+    c = QColor(color)
+    if solid:
+        p.fillPath(bp, QColor(12, 14, 28, 190))
+    else:
+        c.setAlpha(45)
+        p.fillPath(bp, c)
+    c.setAlpha(150)
+    p.setPen(QPen(c, 1))
+    p.drawPath(bp)
+    p.setPen(color)
+    p.drawText(rect, Qt.AlignCenter, text)
+
+
+def paint_issue(p: QPainter, center_x: float, center_y: float, level: str) -> None:
+    """Rundes „!“ für Mods, die im Konflikte-Reiter auftauchen."""
+    col = LEVEL_COLOR.get(level, WARN)
+    r = QRectF(center_x - 9, center_y - 9, 18, 18)
+    p.setPen(QPen(QColor(255, 255, 255, 200), 1.2))
+    p.setBrush(col)
+    p.drawEllipse(r)
+    f = QFont(p.font())
+    f.setBold(True)
+    f.setPixelSize(12)
+    p.setFont(f)
+    p.setPen(QColor(20, 16, 10))
+    p.drawText(r, Qt.AlignCenter, "!")
+    p.setBrush(Qt.NoBrush)
+
+
+def folder_icon(size: int = 36) -> QIcon:
+    """Schlichtes Ordner-Symbol im Stil der Oberfläche (Linien, hell), unabhängig vom Icon-Theme."""
+    pix = QPixmap(size, size)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    s = size / 18
+    path = QPainterPath()
+    path.moveTo(2 * s, 4.5 * s)
+    path.lineTo(7 * s, 4.5 * s)
+    path.lineTo(8.6 * s, 6.2 * s)
+    path.lineTo(16 * s, 6.2 * s)
+    path.lineTo(16 * s, 14.5 * s)
+    path.lineTo(2 * s, 14.5 * s)
+    path.closeSubpath()
+    p.fillPath(path, QColor(255, 255, 255, 40))
+    p.setPen(QPen(QColor(244, 246, 252, 230), 1.5 * s / 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPath(path)
+    p.drawLine(QPoint(int(2 * s), int(8 * s)), QPoint(int(16 * s), int(8 * s)))
+    p.end()
+    return QIcon(pix)
+
+
+class _OnResize(QObject):
+    def __init__(self, parent: QObject, fn) -> None:
+        super().__init__(parent)
+        self.fn = fn
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        if e.type() == QEvent.Resize:
+            QTimer.singleShot(0, self.fn)
+        return False
+
+
+class _ModDelegate(QStyledItemDelegate):
+    """Gemeinsames für Zeilen und Kacheln: Schalter anklickbar, ohne dabei die Auswahl zu ändern."""
+
     def __init__(self, app: "MainWindow") -> None:
         super().__init__()
         self.app = app
 
+    def switch_rect(self, rect) -> QRectF:  # pragma: no cover - Unterklassen
+        raise NotImplementedError
+
+    def editorEvent(self, event, model, option, index) -> bool:  # noqa: N802
+        if event.type() not in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick):
+            return False
+        if event.button() != Qt.LeftButton:
+            return False
+        m = index.data(Qt.UserRole)
+        if not m or not self.switch_rect(option.rect).adjusted(-5, -5, 5, 5).contains(event.position()):
+            return False
+        if event.type() == QEvent.MouseButtonRelease:
+            # Nicht mitten im Maus-Event die Liste neu aufbauen (refresh löscht die Einträge).
+            QTimer.singleShot(0, lambda n=m["name"]: self.app.switch_mod(n))
+        return True
+
+    def _frame(self, p: QPainter, option, radius: float, pad=(4, 4, -8, -4)) -> QRectF:
+        r = QRectF(option.rect).adjusted(*pad)
+        sel = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        path = QPainterPath()
+        path.addRoundedRect(r, radius, radius)
+        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 24 if hover else 13))
+        p.setPen(QPen(QColor(150, 178, 255, 200) if sel else QColor(255, 255, 255, 32), 1))
+        p.drawPath(path)
+        return r
+
+
+class ModDelegate(_ModDelegate):
+    """Listenansicht: Bild links, Name + Infos, rechts Quelle, Größe und Schalter."""
+
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         return QSize(200, THUMB.height() + 20)
+
+    def switch_rect(self, rect) -> QRectF:
+        r = QRectF(rect).adjusted(4, 4, -8, -4)
+        return QRectF(r.right() - 16 - SWITCH.width(), r.bottom() - 12 - SWITCH.height(),
+                      SWITCH.width(), SWITCH.height())
 
     def paint(self, p: QPainter, option, index) -> None:
         m = index.data(Qt.UserRole)
@@ -476,21 +638,20 @@ class ModDelegate(QStyledItemDelegate):
             return
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(option.rect).adjusted(4, 4, -8, -4)
+        r = self._frame(p, option, 16)
         sel = bool(option.state & QStyle.State_Selected)
-        hover = bool(option.state & QStyle.State_MouseOver)
-        path = QPainterPath()
-        path.addRoundedRect(r, 16, 16)
-        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 22 if hover else 12))
-        p.setPen(QPen(QColor(150, 178, 255, 200) if sel else QColor(255, 255, 255, 30), 1))
-        p.drawPath(path)
 
-        thumb = self.app.thumb(m)
         tx, ty = int(r.left()) + 6, int(r.top()) + 6
+        if self.app._select_mode:
+            paint_check(p, QRectF(r.left() + 12, r.center().y() - 10, 20, 20), sel)
+            tx += 36
         if not m["enabled"]:
             p.setOpacity(0.45)
-        p.drawPixmap(tx, ty, thumb)
+        p.drawPixmap(tx, ty, self.app.thumb(m))
         p.setOpacity(1)
+        issue = self.app._issues.get(m["name"])
+        if issue:
+            paint_issue(p, tx + THUMB.width() - 4, ty + 4, issue)
 
         x = tx + THUMB.width() + 16
         right = r.right() - 16
@@ -499,34 +660,98 @@ class ModDelegate(QStyledItemDelegate):
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(TEXT if m["enabled"] else MUTED)
-        title = (m["title"] or t("Workshop-Item")) if m["workshop"] else m["name"]
+        title = pm.shown_name(m) if (m.get("label") or not m["workshop"]) else (m["title"] or t("Workshop-Item"))
         p.drawText(QRectF(x, r.top() + 12, right - x - 150, 24), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(title, Qt.ElideRight, int(right - x - 150)))
         p.setFont(option.font)
         p.setPen(MUTED)
         bits = [t(KIND_LABEL.get(m["kind"], m["kind"]))]
+        if m.get("label"):
+            bits.insert(0, m["workshop_id"] and f"ID {m['workshop_id']}" or m["name"])
         if m["version"]:
             bits.append(f"v{m['version']}")
-        if m["workshop"]:
+        if m["workshop"] and not m.get("label"):
             bits.append(f"ID {m['workshop_id']}")
         if not m["enabled"]:
             bits.append(t("aus"))
-        p.drawText(QRectF(x, r.top() + 38, right - x, 20), Qt.AlignLeft | Qt.AlignVCenter, "  ·  ".join(bits))
+        sw = self.switch_rect(option.rect)
+        p.drawText(QRectF(x, r.top() + 38, sw.left() - x - 90, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText("  ·  ".join(bits), Qt.ElideRight, int(sw.left() - x - 90)))
 
         text, color = self.app.source_badge(m)
+        bw = p.fontMetrics().horizontalAdvance(text) + 22
+        paint_pill(p, QRectF(right - bw, r.top() + 12, bw, 24), text, color)
+
+        size = self.app._sizes.get(m["name"])
+        if size is not None:
+            p.setPen(MUTED)
+            p.drawText(QRectF(sw.left() - 100, sw.top(), 88, sw.height()), Qt.AlignRight | Qt.AlignVCenter,
+                       human_size(size))
+        paint_switch(p, sw, m["enabled"], live=not m["workshop"])
+        p.restore()
+
+
+class TileDelegate(_ModDelegate):
+    """Kachelansicht: großes Bild, Quelle als Etikett drauf, darunter Name, Schalter und Größe.
+    Die Breite passt sich an, damit die Kacheln die Zeile füllen (siehe MainWindow._fit_tiles)."""
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        return QSize(self.app._tile_w, TILE.height())
+
+    def switch_rect(self, rect) -> QRectF:
+        r = QRectF(rect).adjusted(4, 4, -4, -4)
+        return QRectF(r.left() + 12, r.bottom() - 12 - SWITCH.height(), SWITCH.width(), SWITCH.height())
+
+    def paint(self, p: QPainter, option, index) -> None:
+        m = index.data(Qt.UserRole)
+        if not m:
+            return
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self._frame(p, option, 18, pad=(4, 4, -4, -4))
+        sel = bool(option.state & QStyle.State_Selected)
+
+        ix, iy = int(r.left()) + 4, int(r.top()) + 4
+        img = QSize(int(r.width()) - 8, TILE_IMG.height())
+        if not m["enabled"]:
+            p.setOpacity(0.45)
+        p.drawPixmap(ix, iy, self.app.thumb(m, img, 14))
+        p.setOpacity(1)
+        text, color = self.app.source_badge(m)
         fm = p.fontMetrics()
-        bw = fm.horizontalAdvance(text) + 22
-        badge = QRectF(right - bw, r.top() + 12, bw, 24)
-        bp = QPainterPath()
-        bp.addRoundedRect(badge, 12, 12)
-        c = QColor(color)
-        c.setAlpha(45)
-        p.fillPath(bp, c)
-        c.setAlpha(150)
-        p.setPen(QPen(c, 1))
-        p.drawPath(bp)
-        p.setPen(color)
-        p.drawText(badge, Qt.AlignCenter, text)
+        bw = min(fm.horizontalAdvance(text) + 18, img.width() - 60)
+        paint_pill(p, QRectF(ix + 8, iy + 8, bw, 22), fm.elidedText(text, Qt.ElideRight, int(bw - 14)),
+                   color, solid=True)
+        if self.app._select_mode:
+            paint_check(p, QRectF(ix + img.width() - 30, iy + 8, 22, 22), sel)
+        issue = self.app._issues.get(m["name"])
+        if issue:
+            cx = ix + img.width() - (48 if self.app._select_mode else 18)
+            paint_issue(p, cx, iy + 19, issue)
+
+        x, w = r.left() + 12, r.width() - 24
+        y = iy + img.height() + 8
+        f = QFont(option.font)
+        f.setWeight(QFont.DemiBold)
+        f.setPointSizeF(f.pointSizeF() * 1.05)
+        p.setFont(f)
+        p.setPen(TEXT if m["enabled"] else MUTED)
+        p.drawText(QRectF(x, y, w, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(pm.shown_name(m), Qt.ElideRight, int(w)))
+        p.setFont(option.font)
+        p.setPen(MUTED)
+        sub = m["name"] if m.get("label") and not m["workshop"] else t(KIND_LABEL.get(m["kind"], m["kind"]))
+        if m["version"]:
+            sub += f" · v{m['version']}"
+        p.drawText(QRectF(x, y + 22, w, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(sub, Qt.ElideRight, int(w)))
+        sw = self.switch_rect(option.rect)
+        paint_switch(p, sw, m["enabled"], live=not m["workshop"])
+        size = self.app._sizes.get(m["name"])
+        if size is not None:
+            p.setPen(MUTED)  # paint_switch hinterlässt keinen Stift
+            p.drawText(QRectF(sw.right() + 8, sw.top(), r.right() - 12 - sw.right() - 8, sw.height()),
+                       Qt.AlignRight | Qt.AlignVCenter, human_size(size))
         p.restore()
 
 
@@ -748,6 +973,14 @@ class MainWindow(QMainWindow):
         self._images: dict[str, QPixmap | None] = {}  # name -> Originalbild (None = keins)
         self._thumbs: dict[tuple, QPixmap] = {}
         self._asked: set[str] = set()
+        # Mods-Tab: Ansicht, Auswählen-Modus, Ergebnis der Problem-Prüfung
+        self._view = settings.get("mods_view", "list")
+        self._select_mode = False
+        self._sizes: dict[str, int] = {}
+        self._problems: list[dict] = []
+        self._issues: dict[str, str] = {}   # mod-name -> schlimmstes Level (error/warn)
+        self._check_token = 0
+        self._tile_w = TILE.width()
         # Stöbern
         self.image_pool = QThreadPool(self)
         self.image_pool.setMaxThreadCount(3)
@@ -836,41 +1069,120 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ Mods
     def _build_mods(self) -> QWidget:
         page = QWidget()
-        lay = QHBoxLayout(page)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(16)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
 
-        left, ll = glass_box(margins=(10, 10, 10, 12))
+        # Werkzeugleiste: Titel + Zähler, Suche, Liste/Kacheln, Ordner, Auswählen, Backup, Updates, Neu laden
+        bar, bl = glass_box(QHBoxLayout, margins=(16, 8, 10, 8), radius=22, tint=16, shadow=False)
+        heads = QVBoxLayout()
+        heads.setSpacing(0)
+        heads.addWidget(label(t("Mods"), h2=True))
+        self.m_count = label("", muted=True)
+        heads.addWidget(self.m_count)
+        bl.addLayout(heads)
+        bl.addSpacing(12)
+        self.m_query = QLineEdit()
+        self.m_query.setPlaceholderText(t("Suchen …"))
+        self.m_query.setClearButtonEnabled(True)
+        self.m_query.textChanged.connect(lambda _: self._apply_filter())
+        bl.addWidget(self.m_query, 1)
+        seg, sl = glass_box(QHBoxLayout, margins=(3, 3, 3, 3), radius=18, tint=10, shadow=False)
+        sl.setSpacing(2)
+        self.view_btns: dict[str, QPushButton] = {}
+        for key, sym, tip in (("list", "☰", "Liste"), ("tiles", "▦", "Kacheln")):
+            b = prop(QPushButton(sym), tab=True, icon=True)
+            b.setCheckable(True)
+            b.setToolTip(t(tip))
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self.set_view(k))
+            sl.addWidget(b)
+            self.view_btns[key] = b
+        bl.addWidget(seg)
+        self.btn_folder = button("", self.open_mods_dir)
+        self.btn_folder.setIcon(folder_icon())
+        self.btn_folder.setIconSize(QSize(18, 18))
+        prop(self.btn_folder, icon=True)
+        self.btn_folder.setToolTip(t("Mods-Ordner öffnen"))
+        self.btn_select = button(t("Auswählen"), lambda: self.set_select_mode(self.btn_select.isChecked()))
+        self.btn_select.setCheckable(True)
+        self.btn_select.setToolTip(t("Mehrere Mods anhaken, dann unten aktivieren, deaktivieren oder löschen"))
+        self.btn_backup = button(t("Backup"), self._backup_menu)
+        self.btn_updates = button(t("Updates prüfen"), self.check_updates)
+        self.btn_reload = button("↻", self.rescan)
+        self.btn_reload.setToolTip(t("Neu einlesen und prüfen"))
+        for b in (self.btn_folder, self.btn_select, self.btn_backup, self.btn_updates, self.btn_reload):
+            bl.addWidget(b)
+        outer.addWidget(bar)
+
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        left, ll = glass_box(margins=(10, 10, 10, 10))
+        subrow = QHBoxLayout()
+        subrow.setContentsMargins(2, 0, 2, 2)
+        seg2, s2 = glass_box(QHBoxLayout, margins=(3, 3, 3, 3), radius=18, tint=10, shadow=False)
+        s2.setSpacing(2)
+        self.sub_btns: dict[str, QPushButton] = {}
+        for key, text in (("all", "Alle Mods"), ("problems", "Konflikte")):
+            b = prop(QPushButton(t(text)), tab=True)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self.show_sub(k))
+            s2.addWidget(b)
+            self.sub_btns[key] = b
+        subrow.addWidget(seg2)
+        subrow.addStretch(1)
+        ll.addLayout(subrow)
+
+        self.m_stack = QStackedWidget()
+        listpage = QWidget()
+        lp = QVBoxLayout(listpage)
+        lp.setContentsMargins(0, 0, 0, 0)
         self.list = QListWidget()
+        self.row_delegate, self.tile_delegate = ModDelegate(self), TileDelegate(self)
         self.list.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.list.setItemDelegate(ModDelegate(self))
+        self.list.setItemDelegate(self.row_delegate)
         self.list.setMouseTracking(True)
         self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.list.verticalScrollBar().setSingleStep(24)
         self.list.viewport().setAutoFillBackground(False)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._context_menu)
         self.list.itemSelectionChanged.connect(self._selection_changed)
         self.list.itemDoubleClicked.connect(lambda _: self.toggle_selected())
-        ll.addWidget(self.list, 1)
-        self.empty_hint = label(t("Noch keine Mods. Oben rechts auf „Mod installieren“.\n"
-                                  "Zip, Ordner, .paralives oder .dll gehen."), muted=True)
+        for key, fn in ((Qt.Key_F2, self.rename_selected), (Qt.Key_Delete, self.remove_selected),
+                        (Qt.Key_Escape, lambda: self.set_select_mode(False))):
+            QShortcut(QKeySequence(key), self.list, fn, context=Qt.WidgetShortcut)
+        QShortcut(QKeySequence.Find, self, lambda: (self.show_page("mods"), self.m_query.setFocus()))
+        self.list.installEventFilter(_OnResize(self.list, self._fit_tiles))
+        lp.addWidget(self.list, 1)
+        self.empty_hint = label("", muted=True, wrap=True)
         self.empty_hint.setAlignment(Qt.AlignCenter)
-        ll.addWidget(self.empty_hint, 1)
+        lp.addWidget(self.empty_hint, 1)
+        self.m_stack.addWidget(listpage)
+        self.m_stack.addWidget(self._build_problems())
+        ll.addWidget(self.m_stack, 1)
 
-        bar = QHBoxLayout()
-        bar.setContentsMargins(6, 4, 6, 0)
-        self.btn_toggle = button(t("An / Aus"), self.toggle_selected)
-        self.btn_remove = button(t("Entfernen"), self.remove_selected)
-        self.btn_web = button(t("Seite öffnen"), self.open_selected_page)
-        for b in (self.btn_toggle, self.btn_remove, self.btn_web, button(t("Ordner"), self.open_mods_dir)):
-            bar.addWidget(b)
-        bar.addStretch(1)
+        # Aktionsleiste unten: wirkt auf alles Markierte (eine oder viele Mods)
+        self.selbar = QFrame()
+        self.selbar.setObjectName("selbar")
+        sb = QHBoxLayout(self.selbar)
+        sb.setContentsMargins(14, 7, 8, 7)
+        sb.setSpacing(8)
+        self.cb_all = QCheckBox(t("Alle"))
+        self.cb_all.setCursor(Qt.PointingHandCursor)
+        self.cb_all.clicked.connect(self._select_all)
+        sb.addWidget(self.cb_all)
+        self.sel_label = label("", muted=True)
+        sb.addWidget(self.sel_label, 1)
         self.btn_get_update = button(t("Update holen"), lambda: self.get_updates(), accent=True)
-        self.btn_updates = button(t("Updates prüfen"), self.check_updates)
-        bar.addWidget(self.btn_get_update)
-        bar.addWidget(self.btn_updates)
-        ll.addLayout(bar)
-        lay.addWidget(left, 1)
+        self.btn_enable = button(t("Aktivieren"), lambda: self.set_selected_enabled(True))
+        self.btn_disable = button(t("Deaktivieren"), lambda: self.set_selected_enabled(False))
+        self.btn_remove = prop(button(t("Löschen"), self.remove_selected), danger=True)
+        for b in (self.btn_get_update, self.btn_enable, self.btn_disable, self.btn_remove):
+            sb.addWidget(b)
+        ll.addWidget(self.selbar)
+        row.addWidget(left, 1)
 
         # Detailbereich rechts mit großem Vorschaubild
         self.detail, dl = glass_box(margins=(14, 14, 14, 16))
@@ -883,14 +1195,158 @@ class MainWindow(QMainWindow):
         self.d_title = label("", h2=True, wrap=True)
         self.d_meta = label("", muted=True, wrap=True)
         self.d_source = label("", wrap=True)
+        self.d_issues = label("", wrap=True)
         self.d_hint = label("", muted=True, wrap=True)
-        for w in (self.d_title, self.d_meta, self.d_source, self.d_hint):
+        for w in (self.d_title, self.d_meta, self.d_source, self.d_issues, self.d_hint):
             w.setWordWrap(True)
             w.setTextInteractionFlags(Qt.TextSelectableByMouse)
             dl.addWidget(w)
         dl.addStretch(1)
-        lay.addWidget(self.detail)
+        self.d_actions = QWidget()
+        ga = QVBoxLayout(self.d_actions)
+        ga.setContentsMargins(0, 0, 0, 0)
+        ga.setSpacing(8)
+        self.btn_rename = button(t("Umbenennen …"), self.rename_selected)
+        self.btn_web = button(t("Seite öffnen"), self.open_selected_page)
+        self.btn_open_dir = button(t("Ordner öffnen"), self.open_selected_dir)
+        self.btn_reveal = button(t("Im Ordner anzeigen"), self.reveal_selected)
+        for pair in ((self.btn_rename, self.btn_web), (self.btn_open_dir, self.btn_reveal)):
+            r = QHBoxLayout()
+            r.setSpacing(8)
+            for b in pair:
+                b.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)  # nie schmaler als der Text
+                r.addWidget(b, 1)
+            ga.addLayout(r)
+        dl.addWidget(self.d_actions)
+        row.addWidget(self.detail)
+        outer.addLayout(row, 1)
+
+        self._check_timer = QTimer(self, singleShot=True, interval=400, timeout=self.run_check)
+        self.set_view(self._view, save=False)
+        self.show_sub("all")
+        self.set_select_mode(False)
         return page
+
+    def _build_problems(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(4, 6, 0, 0)
+        v.setSpacing(10)
+        head = QHBoxLayout()
+        self.p_head = label("", h2=True)
+        head.addWidget(self.p_head, 1)
+        head.addWidget(button(t("Neu prüfen"), self.run_check))
+        v.addLayout(head)
+        self.p_area, self.p_lay = self._scroll_page()
+        self.p_lay.setSpacing(10)
+        v.addWidget(self.p_area, 1)
+        return w
+
+    def show_sub(self, key: str) -> None:
+        for k, b in self.sub_btns.items():
+            b.setChecked(k == key)
+        self.m_stack.setCurrentIndex(0 if key == "all" else 1)
+        self.selbar.setVisible(key == "all")
+        if key == "problems":
+            self._render_problems()
+
+    def set_view(self, key: str, save: bool = True) -> None:
+        """Liste oder Kacheln. Merkt sich die Wahl in den Einstellungen."""
+        self._view = key if key in ("list", "tiles") else "list"
+        for k, b in self.view_btns.items():
+            b.setChecked(k == self._view)
+        lw = self.list
+        if self._view == "tiles":
+            lw.setViewMode(QListWidget.IconMode)
+            lw.setResizeMode(QListWidget.Adjust)
+            lw.setMovement(QListWidget.Static)
+            lw.setUniformItemSizes(False)  # Breite ändert sich mit dem Fenster
+            lw.setItemDelegate(self.tile_delegate)
+            self._tile_w = 0
+            self._fit_tiles()
+        else:
+            lw.setViewMode(QListWidget.ListMode)
+            lw.setGridSize(QSize())
+            lw.setUniformItemSizes(False)
+            lw.setItemDelegate(self.row_delegate)
+        lw.setDragEnabled(False)
+        lw.setSpacing(0)
+        lw.doItemsLayout()
+        if save:
+            st = pm.load_state()
+            st["settings"]["mods_view"] = self._view
+            pm.save_state(st)
+            self._state_mtime = self._mtime()
+
+    def _fit_tiles(self) -> None:
+        """So viele Kacheln pro Zeile wie passen, und die dann so breit, dass rechts nichts frei bleibt."""
+        if self._view != "tiles":
+            return
+        avail = self.list.width() - 16  # Platz für die Scrollleiste immer abziehen, sonst schaukelt es
+        cols = max(1, avail // TILE.width())
+        w = max(TILE.width(), avail // cols)
+        if w != self._tile_w:
+            self._tile_w = w
+            self.list.setGridSize(QSize(w, TILE.height() + 4))
+            self.list.doItemsLayout()
+
+    def set_select_mode(self, on: bool) -> None:
+        """„Auswählen“: Klick hakt an/ab statt die Auswahl zu ersetzen, Häkchen sichtbar, „Alle“ da."""
+        self._select_mode = bool(on)
+        self.btn_select.setChecked(self._select_mode)
+        self.list.setSelectionMode(QAbstractItemView.MultiSelection if on else QAbstractItemView.ExtendedSelection)
+        if not on and len(self.list.selectedItems()) > 1:
+            self.list.clearSelection()
+        self.cb_all.setVisible(self._select_mode)
+        self.list.viewport().update()
+        self._update_buttons()
+
+    def _visible_items(self) -> list[QListWidgetItem]:
+        return [self.list.item(i) for i in range(self.list.count()) if not self.list.item(i).isHidden()]
+
+    def _select_all(self, checked: bool) -> None:
+        self.list.blockSignals(True)
+        for it in self._visible_items():
+            it.setSelected(checked)
+        self.list.blockSignals(False)
+        self._selection_changed()
+
+    @staticmethod
+    def _haystack(m: dict) -> str:
+        bits = [pm.shown_name(m), m["name"], m.get("title") or "", m.get("label") or "",
+                (m.get("nexus") or {}).get("title") or "", (m.get("curseforge") or {}).get("title") or "",
+                (m.get("curseforge") or {}).get("authors") or "", t(KIND_LABEL.get(m["kind"], m["kind"])),
+                str(m.get("workshop_id") or "")]
+        return " ".join(bits).lower()
+
+    def _apply_filter(self) -> None:
+        words = self.m_query.text().lower().split()
+        shown = 0
+        self.list.blockSignals(True)
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            hay = self._haystack(it.data(Qt.UserRole))
+            hide = not all(w in hay for w in words)
+            it.setHidden(hide)
+            if hide:
+                it.setSelected(False)
+            shown += not hide
+        self.list.blockSignals(False)
+        total = len(self._mods)
+        if not total:
+            self.empty_hint.setText(t("Noch keine Mods. Oben rechts auf „Mod installieren“.\n"
+                                      "Zip, Ordner, .paralives oder .dll gehen."))
+        else:
+            self.empty_hint.setText(t("Nichts gefunden für „{q}“. Tippfehler oder einfach nicht da.",
+                                      q=self.m_query.text().strip()))
+        self.list.setVisible(shown > 0)
+        self.empty_hint.setVisible(shown == 0)
+        on = sum(1 for m in self._mods.values() if m["enabled"])
+        text = t("{n} installiert · {on} aktiv", n=total, on=on)
+        if words:
+            text += " · " + t("{n} angezeigt", n=shown)
+        self.m_count.setText(text)
+        self._selection_changed()
 
     def source_badge(self, m: dict) -> tuple[str, QColor]:
         if m["workshop"]:
@@ -915,6 +1371,7 @@ class MainWindow(QMainWindow):
             mods = []
             self.say(t("Konnte Mods nicht lesen: {e}", e=e))
         keep = {i.data(Qt.UserRole)["name"] for i in self.list.selectedItems()}
+        scroll = self.list.verticalScrollBar().value()
         self._mods = {m["name"]: m for m in mods}
         self.list.blockSignals(True)
         self.list.clear()
@@ -925,11 +1382,132 @@ class MainWindow(QMainWindow):
             if m["name"] in keep:
                 it.setSelected(True)
         self.list.blockSignals(False)
-        self.list.setVisible(bool(mods))
-        self.empty_hint.setVisible(not mods)
-        self._selection_changed()
+        self._apply_filter()
+        QTimer.singleShot(0, lambda: self.list.verticalScrollBar().setValue(scroll))
         self._refresh_loaders()
         self._load_previews()
+        self._check_timer.start()
+
+    def rescan(self) -> None:
+        self._asked.clear()  # Vorschaubilder auch neu suchen
+        self.refresh()
+        self.run_check()
+        self.say(t("Neu eingelesen."))
+
+    # ------------------------------------------------------------------ Konflikte & Probleme
+    def run_check(self) -> None:
+        self._check_timer.stop()
+        self._check_token += 1
+        tok, mods = self._check_token, list(self._mods.values())
+        self.p_head.setText(t("Prüfe …"))
+        self.pool.start(BgJob(lambda: chk.check(mods), self.bridge,
+                              lambda res, err, tok=tok: self._on_check(tok, res, err)))
+
+    def _on_check(self, tok: int, res, err) -> None:
+        if tok != self._check_token:
+            return  # inzwischen neu gestartet
+        if err is not None:
+            self._problems = [{"level": "warn", "kind": "internal", "title": t("Prüfung fehlgeschlagen"),
+                               "detail": f"{type(err).__name__}: {err}", "mods": []}]
+        else:
+            self._problems = res["problems"]
+            self._sizes = res["sizes"]
+        rank = {"error": 0, "warn": 1, "info": 2}
+        self._issues = {}
+        for pr in self._problems:
+            if pr["level"] == "info":
+                continue
+            for n in pr["mods"]:
+                if rank[pr["level"]] < rank.get(self._issues.get(n, "info"), 9):
+                    self._issues[n] = pr["level"]
+        serious = sum(1 for pr in self._problems if pr["level"] != "info")
+        self.sub_btns["problems"].setText(t("Konflikte") + (f"  {serious}" if serious else ""))
+        self.sub_btns["problems"].setProperty("alert", bool(serious))
+        self.sub_btns["problems"].style().polish(self.sub_btns["problems"])
+        self.list.viewport().update()
+        self._render_problems()
+        sel = self._selected()
+        if len(sel) == 1:
+            self._show_detail(sel[0])
+
+    def _render_problems(self) -> None:
+        lay = self.p_lay
+        while lay.count():
+            it = lay.takeAt(0)
+            w = it.widget()
+            if w is not None:
+                w.setParent(None)  # sofort weg, nicht erst beim nächsten Event-Loop-Durchlauf
+                w.deleteLater()
+        probs = self._problems
+        serious = sum(1 for pr in probs if pr["level"] != "info")
+        if not probs:
+            self.p_head.setText(t("Keine Probleme gefunden"))
+        else:
+            self.p_head.setText(t("{n} Problem(e), {i} Hinweis(e)", n=serious, i=len(probs) - serious))
+        if not probs:
+            lay.addWidget(label(t("Alles, was paramod prüfen kann, sieht gut aus. Was nicht heißt, dass das Spiel "
+                                  "das genauso sieht."), muted=True, wrap=True))
+        for pr in probs:
+            lay.addWidget(self._problem_card(pr))
+        lay.addSpacing(6)
+        lay.addWidget(label(t("Was paramod nicht erkennen kann"), h2=True))
+        lay.addWidget(label("\n".join("• " + t(b) for b in chk.BLIND_SPOTS), muted=True, wrap=True))
+        lay.addStretch(1)
+
+    def _problem_card(self, pr: dict) -> QWidget:
+        card = prop(QFrame(), level=pr["level"])
+        card.setObjectName("problem")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(14, 10, 12, 12)
+        cl.setSpacing(4)
+        top = QHBoxLayout()
+        tag_text = {"error": "Kritisch", "warn": "Warnung", "info": "Hinweis"}[pr["level"]]
+        tag = label(t(tag_text))
+        c = LEVEL_COLOR[pr["level"]]
+        tag.setStyleSheet(f"color: rgb({c.red()},{c.green()},{c.blue()}); font-weight: 700;")
+        top.addWidget(tag)
+        top.addWidget(label(pr["title"], h3=True), 1)
+        mods = [n for n in pr["mods"] if n in self._mods]
+        if pr["kind"] == "bepinex":
+            top.addWidget(button(t("Zum Loader-Tab"), lambda: self.show_page("loader")))
+        if pr["kind"] == "update" and mods:
+            top.addWidget(button(t("Update holen"), lambda _=False, ms=mods: self.get_updates(
+                [self._mods[n] for n in ms if n in self._mods])))
+        if pr["kind"] == "log":
+            top.addWidget(button(t("Log öffnen"), self._open_bepinex_log))
+        if mods:
+            top.addWidget(button(t("Zeigen"), lambda _=False, ms=mods: self.show_mods(ms)))
+        cl.addLayout(top)
+        d = label(pr["detail"], wrap=True)
+        d.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        cl.addWidget(d)
+        return card
+
+    def show_mods(self, names: list[str]) -> None:
+        """Aus dem Konflikte-Reiter: betroffene Mods in „Alle Mods“ markieren."""
+        self.show_sub("all")
+        if self.m_query.text():
+            self.m_query.clear()
+        if len(names) > 1 and not self._select_mode:
+            self.set_select_mode(True)
+        self.list.blockSignals(True)
+        self.list.clearSelection()
+        first = None
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.data(Qt.UserRole)["name"] in names:
+                it.setSelected(True)
+                first = first or it
+        self.list.blockSignals(False)
+        if first:
+            self.list.scrollToItem(first, QAbstractItemView.PositionAtCenter)
+        self._selection_changed()
+
+    def _open_bepinex_log(self) -> None:
+        gd = pm.find_game_dir()
+        log = gd / "BepInEx" / "LogOutput.log" if gd else None
+        if log and log.is_file():
+            pm.open_url(str(log))
 
     # ------------------------------------------------------------------ Vorschaubilder
     def _load_previews(self) -> None:
@@ -957,6 +1535,8 @@ class MainWindow(QMainWindow):
         return self._thumbs[key]
 
     def _show_detail(self, m: dict | None, count: int = 0) -> None:
+        self.d_actions.setVisible(bool(m))
+        self.d_issues.setText("")
         if not m:
             self.big.setPixmap(placeholder("paramod", self.big.size(), 16))
             self.d_title.setText(t("{n} Mods markiert", n=count) if count else t("Nichts ausgewählt"))
@@ -965,11 +1545,18 @@ class MainWindow(QMainWindow):
             self.d_hint.setText("")
             return
         self.big.setPixmap(self.thumb(m, self.big.size(), 16))
-        self.d_title.setText((m["title"] or t("Workshop-Item")) if m["workshop"] else m["name"])
+        self.d_title.setText(pm.shown_name(m) if (m.get("label") or not m["workshop"])
+                             else (m["title"] or t("Workshop-Item")))
         bits = [t(KIND_LABEL.get(m["kind"], m["kind"])), t("an") if m["enabled"] else t("aus")]
         if m["version"]:
             bits.insert(1, f"Version {m['version']}")
-        self.d_meta.setText(" · ".join(bits))
+        if m["name"] in self._sizes:
+            bits.append(human_size(self._sizes[m["name"]]))
+        meta = " · ".join(bits)
+        if m.get("label"):
+            meta += "\n" + (t("Workshop-Titel: {x}", x=m["title"] or m["workshop_id"]) if m["workshop"]
+                            else t("Ordner/Datei: {x}", x=m["name"]))
+        self.d_meta.setText(meta)
         if m["workshop"]:
             src = t("Steam Workshop, ID {id}. Steam hält sie aktuell.", id=m["workshop_id"])
         elif m["nexus"]:
@@ -988,6 +1575,12 @@ class MainWindow(QMainWindow):
         else:
             src = m["update_url"] or t("Lokal installiert, keine Quelle verknüpft.")
         self.d_source.setText(src)
+        issues = [pr for pr in self._problems if m["name"] in pr["mods"] and pr["kind"] != "update"]
+        if issues:
+            worst = min(issues, key=lambda pr: ("error", "warn", "info").index(pr["level"]))["level"]
+            c = LEVEL_COLOR[worst]
+            self.d_issues.setStyleSheet(f"color: rgb({c.red()},{c.green()},{c.blue()});")
+            self.d_issues.setText("⚠ " + ", ".join(pr["title"] for pr in issues) + "  " + t("(siehe Konflikte)"))
         state = self._images.get(m["name"], "?")
         if state == "?":
             hint = t("Suche Vorschaubild …")
@@ -1009,24 +1602,47 @@ class MainWindow(QMainWindow):
     def _selection_changed(self) -> None:
         sel = self._selected()
         self._show_detail(sel[0] if len(sel) == 1 else None, len(sel))
+        vis = self._visible_items()
+        self.cb_all.blockSignals(True)
+        self.cb_all.setChecked(bool(vis) and len(sel) == len(vis))
+        self.cb_all.blockSignals(False)
         self._update_buttons()
 
+    def _path_of(self, m: dict) -> Path | None:
+        try:
+            return pm.locate(m)
+        except Exception:  # noqa: BLE001
+            return None
+
     def _update_buttons(self) -> None:
-        allsel = self._selected()
-        own = [m for m in allsel if not m["workshop"]]
-        ws = [m for m in allsel if m["workshop"]]
-        toggable = own
+        if not hasattr(self, "btn_enable"):
+            return
+        sel = self._selected()
+        own = [m for m in sel if not m["workshop"]]
+        ws = [m for m in sel if m["workshop"]]
         idle = not self._busy
-        self.btn_toggle.setEnabled(bool(toggable or ws) and idle)
-        self.btn_remove.setText(t("Abo kündigen…") if ws and not own else t("Entfernen"))
-        self.btn_remove.setEnabled(bool(allsel) and idle)
-        self.btn_web.setEnabled(len(allsel) == 1 and bool(allsel[0]["workshop"] or allsel[0]["nexus"]
-                                                          or allsel[0]["update_url"]))
+        self.btn_enable.setEnabled(idle and (any(not m["enabled"] for m in own) or bool(ws)))
+        self.btn_disable.setEnabled(idle and (any(m["enabled"] for m in own) or bool(ws)))
+        self.btn_remove.setText(t("Abo kündigen…") if ws and not own else t("Löschen"))
+        self.btn_remove.setEnabled(bool(sel) and idle)
+        if sel:
+            self.sel_label.setText(t("{n} ausgewählt", n=len(sel)))
+        else:
+            self.sel_label.setText(t("Nichts ausgewählt") if self._select_mode
+                                   else t("Doppelklick oder Schalter = an/aus · „Auswählen“ für mehrere"))
+        one = sel[0] if len(sel) == 1 else None
+        p = self._path_of(one) if one else None
+        self.btn_rename.setEnabled(bool(one))
+        self.btn_web.setEnabled(bool(one) and bool(one["workshop"] or one["nexus"] or one["update_url"]
+                                                     or (one.get("curseforge") or {}).get("url")))
+        self.btn_open_dir.setEnabled(bool(p and p.is_dir()))
+        self.btn_reveal.setEnabled(bool(p and p.exists()))
         has_upd = any((m["nexus"] or {}).get("latest") or (m.get("curseforge") or {}).get("latest")
                       for m in self._mods.values())
         self.btn_get_update.setVisible(has_upd)
         self.btn_get_update.setEnabled(has_upd)  # Downloads landen in der Warteschlange
         self.btn_updates.setEnabled(idle)
+        self.btn_backup.setEnabled(idle)
         if hasattr(self, "b_install"):
             self.b_install.setEnabled(self._browse_item() is not None)
 
@@ -1061,34 +1677,62 @@ class MainWindow(QMainWindow):
             return True
         return False
 
-    def toggle_selected(self) -> None:
-        if any(m["workshop"] for m in self._selected()):
-            QMessageBox.information(
-                self, t("Workshop-Mods an/aus"),
-                t("Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
-                "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, "
-                "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
-                "Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um."))
-        sel = [m for m in self._selected() if not m["workshop"]]
-        if not sel:
+    WORKSHOP_TOGGLE = ("Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
+                       "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, "
+                       "ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte "
+                       "Mods einfach wieder herunterlädt.")
+
+    def _set_enabled(self, mods: list[dict], enabled: bool | None) -> None:
+        """enabled=None: jede Mod umdrehen. Workshop-Mods kriegen einen Hinweis statt eines Fehlers."""
+        if self._busy:
+            self.say(t("Moment, ich installiere gerade. Danach."))
+            return
+        ws = [m for m in mods if m["workshop"]]
+        own = [m for m in mods if not m["workshop"]]
+        if ws:
+            QMessageBox.information(self, t("Workshop-Mods an/aus"), t(self.WORKSHOP_TOGGLE) + (
+                "\n\n" + t("Nicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.") if own else ""))
+        todo = [(m, not m["enabled"] if enabled is None else enabled) for m in own]
+        todo = [(m, want) for m, want in todo if m["enabled"] != want]
+        if not todo:
             return
         errors = []
-        for m in sel:
+        for m, want in todo:
             try:
-                pm.set_enabled(m["name"], not m["enabled"], kind=m["kind"])
-            except pm.ParamodError as e:
-                errors.append(str(e))
+                pm.set_enabled(m["name"], want, kind=m["kind"])
+            except (pm.ParamodError, OSError) as e:
+                errors.append(f"{pm.shown_name(m)}: {e}")
         self.refresh()
-        self.say("; ".join(errors) if errors else t("{n} Mod(s) umgeschaltet.", n=len(sel)))
+        if errors:
+            self.say("; ".join(errors))
+        elif enabled is None:
+            self.say(t("{n} Mod(s) umgeschaltet.", n=len(todo)))
+        else:
+            self.say(t("{n} Mod(s) aktiviert.", n=len(todo)) if enabled
+                     else t("{n} Mod(s) deaktiviert.", n=len(todo)))
+
+    def switch_mod(self, name: str) -> None:
+        if name in self._mods:
+            self._set_enabled([self._mods[name]], None)
+
+    def toggle_selected(self) -> None:
+        self._set_enabled(self._selected(), None)
+
+    def set_selected_enabled(self, enabled: bool) -> None:
+        self._set_enabled(self._selected(), enabled)
 
     def remove_selected(self) -> None:
+        if self._busy:
+            return
         ws = [m for m in self._selected() if m["workshop"]]
         if ws:
             self.unsubscribe(ws)
         sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:
             return
-        names = "\n".join(f"• {m['name']}" for m in sel[:12])
+        names = "\n".join(f"• {pm.shown_name(m)}" for m in sel[:12])
+        if len(sel) > 12:
+            names += "\n" + t("… und {n} weitere", n=len(sel) - 12)
         if not self.ask(t("Wirklich löschen?"), t("Diese Mods werden gelöscht, nicht nur deaktiviert:") + f"\n\n{names}",
                         warn=True):
             return
@@ -1100,6 +1744,98 @@ class MainWindow(QMainWindow):
                 errors.append(f"{m['name']}: {e}")
         self.refresh()
         self.say("; ".join(errors) if errors else t("{n} Mod(s) entfernt. Weg ist weg.", n=len(sel)))
+
+    def rename_selected(self) -> None:
+        sel = self._selected()
+        if len(sel) != 1:
+            return
+        m = sel[0]
+        text, ok = QInputDialog.getText(
+            self, t("Umbenennen"),
+            t("Neuer Anzeigename für „{name}“.\nOrdner, Datei und Nexus-/CurseForge-Verknüpfung bleiben, "
+              "Updates funktionieren weiter. Leer lassen = Originalname.", name=m["name"]),
+            QLineEdit.Normal, m.get("label") or pm.shown_name(m))
+        if not ok:
+            return
+        new = pm.set_label(m["name"], text)
+        self._state_mtime = self._mtime()
+        self.refresh()
+        self.say(t("Heißt jetzt „{x}“.", x=new) if new else t("Wieder der Originalname."))
+
+    def open_selected_dir(self) -> None:
+        sel = self._selected()
+        p = self._path_of(sel[0]) if len(sel) == 1 else None
+        if p and p.is_dir():
+            open_path(p)
+
+    def reveal_selected(self) -> None:
+        sel = self._selected()
+        p = self._path_of(sel[0]) if len(sel) == 1 else None
+        if p and p.exists():
+            # D-Bus-Aufruf kann einen Moment hängen, wenn der Dateimanager erst startet: nicht im GUI-Thread.
+            threading.Thread(target=pm.reveal_path, args=(p,), daemon=True).start()
+
+    # ------------------------------------------------------------------ Backup
+    def _backup_menu(self) -> None:
+        menu = GlassMenu(self)
+        menu.addAction(t("Backup exportieren …")).triggered.connect(self.backup_export)
+        menu.addAction(t("Backup einspielen …")).triggered.connect(self.backup_import)
+        menu.exec(self.btn_backup.mapToGlobal(QPoint(0, self.btn_backup.height() + 4)))
+
+    def backup_export(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, t("Backup speichern"), str(Path.home() / bk.default_name()),
+                                              t("Zip-Archiv (*.zip)"))
+        if not path:
+            return
+
+        def job():
+            with nx._Lock():
+                return bk.export_backup(path, progress=self._progress)
+        self._run(t("Sichere Mods …"), job,
+                  done=lambda r: t("Backup fertig: {n} Mods, {size} → {path}", n=r["mods"],
+                                   size=human_size(r["bytes"]), path=r["path"]))
+
+    def backup_import(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, t("Backup einspielen"), str(Path.home()),
+                                              t("paramod-Backup (*.zip);;Alle Dateien (*)"))
+        if not path:
+            return
+        try:
+            man = bk.read_manifest(path)
+            clash = bk.clashes(man)
+        except pm.ParamodError as e:
+            QMessageBox.critical(self, t("Hat nicht geklappt"), str(e))
+            return
+        n = sum(1 for e in man["mods"] if e["kind"] != "workshop")
+        when = (man.get("created") or "?").replace("T", " ")[:16]
+        overwrite = False
+        if clash:
+            names = "\n".join(f"• {c}" for c in clash[:10]) + ("\n…" if len(clash) > 10 else "")
+            box = QMessageBox(QMessageBox.Question, t("Backup einspielen"),
+                              t("{n} Mods im Backup vom {when}. {c} davon gibt es hier schon:",
+                                n=n, when=when, c=len(clash)) + f"\n\n{names}", parent=self)
+            keep = box.addButton(t("Vorhandene behalten"), QMessageBox.AcceptRole)
+            over = box.addButton(t("Überschreiben"), QMessageBox.DestructiveRole)
+            box.addButton(t("Abbrechen"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is over:
+                overwrite = True
+            elif box.clickedButton() is not keep:
+                return
+        elif not self.ask(t("Backup einspielen"), t("{n} Mods aus dem Backup vom {when} einspielen?", n=n, when=when)):
+            return
+
+        def job():
+            with nx._Lock():
+                return bk.import_backup(path, overwrite=overwrite, progress=self._progress)
+
+        def done(r):
+            if r["skipped"]:
+                lines = "\n".join(f"• {name}: {why}" for name, why in r["skipped"][:15])
+                QTimer.singleShot(0, lambda: QMessageBox.information(
+                    self, t("Backup eingespielt"), t("Übersprungen:") + f"\n{lines}"))
+            return t("Eingespielt: {n} Mods, {s} übersprungen.", n=len(r["restored"]), s=len(r["skipped"]))
+        self._run(t("Spiele Backup ein …"), job, done=done)
 
     def unsubscribe(self, items: list[dict]) -> None:
         names = "\n".join(f"• {m['title'] or m['workshop_id']}" for m in items[:8])
@@ -1131,38 +1867,52 @@ class MainWindow(QMainWindow):
         if not it:
             return
         if not it.isSelected():
-            self.list.clearSelection()
+            if not self._select_mode:
+                self.list.clearSelection()
             it.setSelected(True)
         m = self._mods.get(it.data(Qt.UserRole)["name"])
         if not m:
             return
         menu = GlassMenu(self)
-        add = lambda text, fn: menu.addAction(t(text)).triggered.connect(fn)  # noqa: E731
-        if m["workshop"]:
-            add("Workshop-Seite öffnen", self.open_selected_page)
-            add("Ordner öffnen", lambda: open_path(Path(m["path"])))
-            add("An / Aus …", self.toggle_selected)
-            add("Abo kündigen …", lambda: self.unsubscribe([m]))
-        else:
-            add("An / Aus", self.toggle_selected)
-            p = pv.mod_path(m)
-            if p and p.is_dir():
-                add("Ordner öffnen", lambda: open_path(p))
-            if m.get("curseforge"):
-                add("CurseForge-Seite öffnen", self.open_selected_page)
-                if m["curseforge"].get("latest"):
-                    add("Update holen", lambda: self.get_updates([m]))
-            elif m["nexus"]:
-                add("Nexus-Seite öffnen", self.open_selected_page)
-                if m["nexus"].get("latest"):
-                    add("Update holen", lambda: self.get_updates([m]))
-                add("Nexus-Verknüpfung ändern …", lambda: self.link_nexus(m))
-            else:
-                add("Mit Nexus verknüpfen …", lambda: self.link_nexus(m))
+        add = lambda text, fn: menu.addAction(text).triggered.connect(fn)  # noqa: E731
+        sel = self._selected()
+        if len(sel) > 1:
+            add(t("{n} Mods aktivieren", n=len(sel)), lambda: self.set_selected_enabled(True))
+            add(t("{n} Mods deaktivieren", n=len(sel)), lambda: self.set_selected_enabled(False))
             menu.addSeparator()
-            add("Entfernen …", self.remove_selected)
+            add(t("{n} Mods löschen …", n=len(sel)), self.remove_selected)
+            menu.exec(self.list.viewport().mapToGlobal(pos))
+            return
+        p = self._path_of(m)
+        if m["workshop"]:
+            add(t("Workshop-Seite öffnen"), self.open_selected_page)
+            add(t("Umbenennen …"), self.rename_selected)
+            add(t("Ordner öffnen"), self.open_selected_dir)
+            add(t("Im Ordner anzeigen"), self.reveal_selected)
+            add(t("An / Aus …"), self.toggle_selected)
+            add(t("Abo kündigen …"), lambda: self.unsubscribe([m]))
+        else:
+            add(t("An / Aus"), self.toggle_selected)
+            add(t("Umbenennen …"), self.rename_selected)
+            if p and p.is_dir():
+                add(t("Ordner öffnen"), self.open_selected_dir)
+            if p and p.exists():
+                add(t("Im Ordner anzeigen"), self.reveal_selected)
+            if m.get("curseforge"):
+                add(t("CurseForge-Seite öffnen"), self.open_selected_page)
+                if m["curseforge"].get("latest"):
+                    add(t("Update holen"), lambda: self.get_updates([m]))
+            elif m["nexus"]:
+                add(t("Nexus-Seite öffnen"), self.open_selected_page)
+                if m["nexus"].get("latest"):
+                    add(t("Update holen"), lambda: self.get_updates([m]))
+                add(t("Nexus-Verknüpfung ändern …"), lambda: self.link_nexus(m))
+            else:
+                add(t("Mit Nexus verknüpfen …"), lambda: self.link_nexus(m))
+            menu.addSeparator()
+            add(t("Entfernen …"), self.remove_selected)
         menu.addSeparator()
-        add("Vorschaubild neu suchen", lambda: self._reload_preview(m))
+        add(t("Vorschaubild neu suchen"), lambda: self._reload_preview(m))
         menu.exec(self.list.viewport().mapToGlobal(pos))
 
     def _reload_preview(self, m: dict) -> None:

@@ -305,6 +305,7 @@ def install_file(mod_id: int, file_id: int, nxm_key: str | None = None, expires:
     name = pm.install_mod(archive, version=nexus_meta["version"], update_url=mod_page(mod_id),
                           force=True, progress=progress, extra={"nexus": nexus_meta})
     if predecessor and predecessor != name:
+        pm.move_label(predecessor, name)  # eigener Anzeigename überlebt das Update
         pm.remove_mod(predecessor)
     if not was_enabled:
         try:

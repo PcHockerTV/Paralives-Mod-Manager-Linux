@@ -121,10 +121,11 @@ EN: dict[str, str] = {
     "Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\n"
     "paramod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, ist nicht "
     "dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte Mods einfach wieder "
-    "herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.":
+    "herunterlädt.":
         "You toggle Workshop mods in the game: main menu → Mods → switch next to the mod.\n\n"
         "paramod can't do that (yet): where the game stores which mods are off isn't documented, and "
-        "moving folders is pointless because Steam just downloads subscribed mods again.\n\n"
+        "moving folders is pointless because Steam just downloads subscribed mods again.",
+    "Nicht-Workshop-Mods in der Auswahl schalte ich trotzdem um.":
         "I'll still toggle the non-Workshop mods in your selection.",
     "{n} Mod(s) umgeschaltet.": "{n} mod(s) toggled.",
     "Wirklich löschen?": "Really delete?",
@@ -744,4 +745,165 @@ EN.update({
     "gesetzt": "set",
     "FEHLT": "MISSING",
     "unbekannt": "unknown",
+})
+
+# 0.7.0: Mods-Tab mit Suche, Kacheln, Auswählen, Umbenennen, Backup, Konflikten
+EN.update({
+    # Kommandozeile
+    "Anzeigenamen setzen (Ordner und Updates bleiben unberührt)":
+        "Set a display name (folder and updates stay untouched)",
+    "leer = zurücksetzen": "empty = reset",
+    "Konflikte und kaputte Mods suchen": "Look for conflicts and broken mods",
+    "Alle Mods samt Namen und Quellen sichern/einspielen": "Back up/restore all mods including names and sources",
+    "Zieldatei (.zip)": "Target file (.zip)",
+    "vorhandene Mods überschreiben": "overwrite existing mods",
+    "„{name}“ heißt jetzt „{label}“.": "“{name}” is now called “{label}”.",
+    "„{name}“ heißt wieder wie sein Ordner.": "“{name}” is named after its folder again.",
+    "Nichts gefunden. Was nicht heißt, dass nichts ist.": "Nothing found. Which doesn't mean nothing's there.",
+    "Nicht erkennbar:": "Can't be detected:",
+    "\nGesichert: {n} Mods in {path}": "\nBacked up: {n} mods to {path}",
+    "Eingespielt: {n} Mods.": "Restored: {n} mods.",
+    "  übersprungen: {n} ({why})": "  skipped: {n} ({why})",
+    # Mods-Tab
+    "{n} installiert · {on} aktiv": "{n} installed · {on} active",
+    "{n} angezeigt": "{n} shown",
+    "Suchen …": "Search …",
+    "Liste": "List",
+    "Kacheln": "Tiles",
+    "Auswählen": "Select",
+    "Mehrere Mods anhaken, dann unten aktivieren, deaktivieren oder löschen":
+        "Tick several mods, then enable, disable or delete them below",
+    "Backup": "Backup",
+    "Neu einlesen und prüfen": "Rescan and check",
+    "Neu eingelesen.": "Rescanned.",
+    "Alle Mods": "All mods",
+    "Konflikte": "Conflicts",
+    "Alle": "All",
+    "Aktivieren": "Enable",
+    "Deaktivieren": "Disable",
+    "Löschen": "Delete",
+    "{n} ausgewählt": "{n} selected",
+    "Doppelklick oder Schalter = an/aus · „Auswählen“ für mehrere":
+        "Double-click or switch = on/off · “Select” for several",
+    "Nichts gefunden für „{q}“. Tippfehler oder einfach nicht da.":
+        "Nothing found for “{q}”. Typo, or it simply isn't there.",
+    "Umbenennen …": "Rename …",
+    "Umbenennen": "Rename",
+    "Im Ordner anzeigen": "Show in folder",
+    "Neuer Anzeigename für „{name}“.\nOrdner, Datei und Nexus-/CurseForge-Verknüpfung bleiben, Updates funktionieren weiter. Leer lassen = Originalname.":
+        "New display name for “{name}”.\nFolder, file and Nexus/CurseForge link stay as they are, updates keep working. Leave empty = original name.",
+    "Heißt jetzt „{x}“.": "Now called “{x}”.",
+    "Wieder der Originalname.": "Back to the original name.",
+    "Workshop-Titel: {x}": "Workshop title: {x}",
+    "Ordner/Datei: {x}": "Folder/file: {x}",
+    "(siehe Konflikte)": "(see Conflicts)",
+    "Moment, ich installiere gerade. Danach.": "Hold on, I'm installing something. Afterwards.",
+    "{n} Mod(s) aktiviert.": "{n} mod(s) enabled.",
+    "{n} Mod(s) deaktiviert.": "{n} mod(s) disabled.",
+    "… und {n} weitere": "… and {n} more",
+    "{n} Mods aktivieren": "Enable {n} mods",
+    "{n} Mods deaktivieren": "Disable {n} mods",
+    "{n} Mods löschen …": "Delete {n} mods …",
+    # Backup
+    "Backup exportieren …": "Export backup …",
+    "Backup einspielen …": "Restore backup …",
+    "Backup speichern": "Save backup",
+    "Zip-Archiv (*.zip)": "Zip archive (*.zip)",
+    "Sichere Mods …": "Backing up mods …",
+    "Backup fertig: {n} Mods, {size} → {path}": "Backup done: {n} mods, {size} → {path}",
+    "Backup einspielen": "Restore backup",
+    "paramod-Backup (*.zip);;Alle Dateien (*)": "paramod backup (*.zip);;All files (*)",
+    "{n} Mods im Backup vom {when}. {c} davon gibt es hier schon:":
+        "{n} mods in the backup from {when}. {c} of them already exist here:",
+    "Vorhandene behalten": "Keep existing",
+    "Überschreiben": "Overwrite",
+    "Abbrechen": "Cancel",
+    "{n} Mods aus dem Backup vom {when} einspielen?": "Restore {n} mods from the backup of {when}?",
+    "Spiele Backup ein …": "Restoring backup …",
+    "Backup eingespielt": "Backup restored",
+    "Übersprungen:": "Skipped:",
+    "Eingespielt: {n} Mods, {s} übersprungen.": "Restored: {n} mods, {s} skipped.",
+    "Kein paramod-Backup: {src} ({e})": "Not a paramod backup: {src} ({e})",
+    "Das Backup stammt aus einer neueren paramod-Version ({v}). Erst paramod aktualisieren.":
+        "This backup comes from a newer paramod version ({v}). Update paramod first.",
+    "Dateien fehlen im Backup": "files missing in the backup",
+    "Script-Mod, aber BepInEx fehlt. Erst im Loader-Tab installieren.":
+        "Script mod, but BepInEx is missing. Install it in the Loader tab first.",
+    "ungültiger Name": "invalid name",
+    "Spielstand, fasse ich nicht an": "save game, not touching it",
+    "schon da": "already there",
+    "nicht installiert ({e}), Script-Mods brauchen es": "not installed ({e}), script mods need it",
+    # Konflikte-Reiter
+    "Prüfe …": "Checking …",
+    "Neu prüfen": "Check again",
+    "Prüfung fehlgeschlagen": "Check failed",
+    "Keine Probleme gefunden": "No problems found",
+    "{n} Problem(e), {i} Hinweis(e)": "{n} problem(s), {i} note(s)",
+    "Alles, was paramod prüfen kann, sieht gut aus. Was nicht heißt, dass das Spiel das genauso sieht.":
+        "Everything paramod can check looks fine. Which doesn't mean the game agrees.",
+    "Was paramod nicht erkennen kann": "What paramod can't detect",
+    "Kritisch": "Critical",
+    "Warnung": "Warning",
+    "Hinweis": "Note",
+    "Zum Loader-Tab": "Go to Loader tab",
+    "Log öffnen": "Open log",
+    "Zeigen": "Show",
+    "Dateien fehlen": "Files missing",
+    "paramod kennt {x}, aber keine ihrer Dateien ist mehr da. Neu installieren oder entfernen.":
+        "paramod knows {x}, but none of its files are left. Reinstall or remove it.",
+    "Leere Datei": "Empty file",
+    "{x} ist 0 Byte groß. Download kaputt? Neu installieren.": "{x} is 0 bytes. Broken download? Reinstall.",
+    "Leerer Ordner": "Empty folder",
+    "In {x} liegt keine einzige Datei. Das Spiel lädt da nichts.": "{x} contains not a single file. The game loads nothing from it.",
+    "Script-Mod ohne .dll": "Script mod without a .dll",
+    "{x} liegt bei den BepInEx-Plugins, enthält aber keine .dll. BepInEx lädt davon nichts.":
+        "{x} sits in the BepInEx plugins but contains no .dll. BepInEx loads nothing from it.",
+    "Doppelt verschachtelt": "Nested twice",
+    "{x} enthält nur den Unterordner „{sub}“. Vermutlich wurde ein Ordner zu viel ausgepackt, dann findet das Spiel die Mod nicht.":
+        "{x} only contains the subfolder “{sub}”. Probably unpacked one folder too deep, then the game won't find the mod.",
+    "Gleichzeitig an und aus": "On and off at the same time",
+    "{x} liegt einmal aktiv im Spiel und einmal geparkt bei paramod. Vermutlich von Hand zurückkopiert. Eine Kopie löschen.":
+        "{x} exists once active in the game and once parked by paramod. Probably copied back by hand. Delete one copy.",
+    "Verwaister Eintrag": "Orphaned entry",
+    "„{n}“ steht noch in paramods Liste, die Dateien sind aber weg (von Hand gelöscht?). Stört nicht, nur Karteileiche.":
+        "“{n}” is still on paramod's list, but its files are gone (deleted by hand?). Harmless, just a leftover.",
+    "Doppelt installiert": "Installed twice",
+    "{x} sind dieselbe Mod ({src} {id}). Eine davon reicht, sonst gewinnt eine zufällig.":
+        "{x} are the same mod ({src} {id}). One is enough, otherwise a random one wins.",
+    "Identischer Inhalt": "Identical content",
+    "{x} enthalten exakt dieselben Dateien. Das ist dieselbe Mod zweimal.":
+        "{x} contain exactly the same files. That's the same mod twice.",
+    "Vermutlich doppelt": "Probably a duplicate",
+    "{x} heißen fast gleich (anderes Versionsanhängsel, „(1)“ o. Ä.). Vielleicht alte und neue Version nebeneinander?":
+        "{x} have almost the same name (different version suffix, “(1)” or similar). Old and new version side by side?",
+    "BepInEx fehlt": "BepInEx missing",
+    "{x} sind Script-Mods und tun ohne BepInEx gar nichts. Loader-Tab → BepInEx installieren.":
+        "{x} are script mods and do nothing without BepInEx. Loader tab → install BepInEx.",
+    "Steam-Startoption fehlt": "Steam launch option missing",
+    "Unter Proton lädt BepInEx nur mit der Startoption {opt}. Ohne sie laufen {x} nicht.":
+        "Under Proton, BepInEx only loads with the launch option {opt}. Without it, {x} won't run.",
+    "Gleiche DLL mehrfach": "Same DLL more than once",
+    "„{dll}“ steckt in {x}. BepInEx lädt dieselbe Assembly nur einmal, welche gewinnt, ist Glückssache.":
+        "“{dll}” is in {x}. BepInEx loads the same assembly only once, which one wins is down to luck.",
+    "Bringt eigene Loader-Datei mit": "Ships its own loader file",
+    "{x} enthält „{dll}“, das schon {loader} mitbringt. Doppelt geladen gibt's gern Fehler.":
+        "{x} contains “{dll}”, which {loader} already provides. Loaded twice, that likes to break.",
+    "Mods überschreiben sich": "Mods overwrite each other",
+    "{x} legen {n} gleiche Datei(en) in den Spielordner ({ex}). Die zuletzt installierte gewinnt.":
+        "{x} put {n} identical file(s) into the game folder ({ex}). The one installed last wins.",
+    "Update verfügbar": "Update available",
+    "{x}: {src} hat {v}.": "{x}: {src} has {v}.",
+    "eine neue Datei": "a new file",
+    "Fehler im BepInEx-Log": "Errors in the BepInEx log",
+    "Beim letzten Spielstart ({when}) hat „{x}“ Fehler gemeldet:\n{ex}":
+        "At the last game start ({when}), “{x}” reported errors:\n{ex}",
+    "BepInEx-Log meldet Fehler": "BepInEx log reports errors",
+    "Beim letzten Spielstart ({when}), keiner Mod sicher zuzuordnen:\n{ex}":
+        "At the last game start ({when}), not clearly tied to any mod:\n{ex}",
+    "Ob eine Mod zur aktuellen Spielversion passt: Paralives-Mods tragen keine Versionsangabe, die man prüfen könnte.":
+        "Whether a mod fits the current game version: Paralives mods carry no version info that could be checked.",
+    "Ob zwei normale Mods dieselben Spielinhalte ändern: Das Mod-Format ist nicht dokumentiert, paramod sieht nur Dateien.":
+        "Whether two regular mods change the same game content: the mod format isn't documented, paramod only sees files.",
+    "Fehler im Spiel, die nicht im BepInEx-Log landen.": "Errors in the game that don't end up in the BepInEx log.",
+    "Ob eine Workshop-Mod im Spiel an oder aus ist.": "Whether a Workshop mod is on or off in the game.",
 })
