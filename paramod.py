@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.6.1"
+__version__ = "0.7.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -262,6 +262,7 @@ def load_state() -> dict:
     state.setdefault("mods", {})
     state.setdefault("loaders", {})
     state.setdefault("settings", {})
+    state.setdefault("labels", {})  # Anzeigenamen: Mod-Name (Ordner/Datei) -> eigener Name
     return state
 
 
@@ -607,7 +608,93 @@ def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = 
     if is_game_data(name) and not (state["mods"].get(name) or {}).get("source"):
         raise ParamodError(t(GAME_DATA_HINT))
     _remove(name, state, mods_dir, game_dir, kind)
+    state["labels"].pop(name, None)  # nur hier: Updates laufen über _remove und behalten den Namen
     save_state(state)
+
+
+# --------------------------------------------------------------------------- Anzeigenamen
+
+def set_label(name: str, label: str | None) -> str | None:
+    """Eigenen Anzeigenamen setzen. Ordner/Datei und Quellen-IDs bleiben, wie sie sind, damit Updates
+    die Mod weiter finden. Leer oder gleich dem echten Namen = zurücksetzen. Gibt den neuen Namen zurück."""
+    label = " ".join((label or "").split())[:120]
+    state = load_state()
+    if not label or label == name:
+        state["labels"].pop(name, None)
+        label = None
+    else:
+        state["labels"][name] = label
+    save_state(state)
+    return label
+
+
+def move_label(old: str, new: str) -> None:
+    """Update hat die Mod unter neuem Ordnernamen installiert: Anzeigenamen mitnehmen."""
+    if old == new:
+        return
+    state = load_state()
+    if old in state["labels"] and new not in state["labels"]:
+        state["labels"][new] = state["labels"].pop(old)
+        save_state(state)
+
+
+def shown_name(m: dict) -> str:
+    """Was die Oberfläche anzeigt: eigener Name > Workshop-Titel > Ordnername."""
+    if m.get("label"):
+        return m["label"]
+    if m.get("workshop"):
+        return m.get("title") or m["name"]
+    return m["name"]
+
+
+def locate(m: dict, mods_dir: Path | None = None, game_dir: Path | None = None) -> Path | None:
+    """Wo die Mod (an oder aus) auf der Platte liegt. Bei Framework-Mods der Plugin-Ordner bzw. Parkplatz."""
+    if m.get("path"):
+        return Path(m["path"])
+    name, kind = m["name"], m["kind"]
+    if kind == "framework":
+        if not m["enabled"]:
+            return DISABLED_FILES_DIR / name
+        meta = load_state()["mods"].get(name) or {}
+        gd = game_dir or find_game_dir()
+        if not gd:
+            return None
+        files = [Path(f) for f in meta.get("files", [])]
+        plug = sorted({f.parts[2] for f in files
+                       if len(f.parts) > 3 and [x.lower() for x in f.parts[:2]] == ["bepinex", "plugins"]})
+        if plug:
+            return _plugins_dir(gd) / plug[0]
+        return (gd / files[0]) if files else gd
+    active, parked = _locations(name, kind, mods_dir, game_dir)
+    return active if m["enabled"] else parked
+
+
+def reveal_path(path: Path) -> None:
+    """Datei/Ordner im Dateimanager anzeigen (markiert), nicht nur den Ordner öffnen.
+    Freedesktop-Standard ShowItems (Dolphin, Nautilus, Nemo, Thunar, Caja …); sonst Elternordner öffnen."""
+    import subprocess
+    path = Path(path)
+    uri = path.absolute().as_uri()
+    cmds = [["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+             "--object-path", "/org/freedesktop/FileManager1",
+             "--method", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""],
+            ["dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.FileManager1",
+             "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+             f"array:string:{uri}", "string:"]]
+    for cmd in cmds:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=4).returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    target = path.parent if path.parent.is_dir() else path
+    try:
+        subprocess.Popen(["xdg-open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        print(t("Bitte selbst öffnen: {url}", url=target))
 
 
 def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> list[dict]:
@@ -624,6 +711,7 @@ def list_mods(mods_dir: Path | None = None, game_dir: Path | None = None) -> lis
                      "version": meta.get("version"), "update_url": meta.get("update_url"),
                      "source": meta.get("source"), "nexus": meta.get("nexus"),
                      "curseforge": meta.get("curseforge"),
+                     "label": state["labels"].get(name),
                      "workshop_id": None, "title": None}
 
     # Was eine Framework-Mod mitgebracht hat, zählt zu ihr und nicht als eigene (fremde) Mod.
@@ -892,6 +980,16 @@ def main(argv=None) -> None:
         sub.add_parser(cmd, help=h).add_argument("names", nargs="+")
 
     sub.add_parser("list", help=t("Mods anzeigen"))
+    rp = sub.add_parser("rename", help=t("Anzeigenamen setzen (Ordner und Updates bleiben unberührt)"))
+    rp.add_argument("name")
+    rp.add_argument("label", nargs="?", help=t("leer = zurücksetzen"))
+    sub.add_parser("check", help=t("Konflikte und kaputte Mods suchen"))
+    bp = sub.add_parser("backup", help=t("Alle Mods samt Namen und Quellen sichern/einspielen"))
+    bsub = bp.add_subparsers(dest="bcmd", required=True)
+    bsub.add_parser("export").add_argument("target", nargs="?", help=t("Zieldatei (.zip)"))
+    bi = bsub.add_parser("import")
+    bi.add_argument("source")
+    bi.add_argument("--overwrite", action="store_true", help=t("vorhandene Mods überschreiben"))
     sub.add_parser("nxm", help=t("nxm://-Link von Nexus verarbeiten (ruft der Browser auf)")
                    ).add_argument("url")
 
@@ -981,6 +1079,32 @@ def _run(args, md, gd) -> None:
                 print(t("Entfernt: {n}", n=n))
             except ParamodError as e:
                 print(e)
+    elif args.cmd == "rename":
+        if args.name not in {m["name"] for m in list_mods(md, gd)}:
+            raise ParamodError(t("'{name}' kenne ich nicht.", name=args.name))
+        new = set_label(args.name, args.label)
+        print(t("„{name}“ heißt jetzt „{label}“.", name=args.name, label=new) if new
+              else t("„{name}“ heißt wieder wie sein Ordner.", name=args.name))
+    elif args.cmd == "check":
+        import paramod_check
+        res = paramod_check.check(mods_dir=md, game_dir=gd)
+        if not res["problems"]:
+            print(t("Nichts gefunden. Was nicht heißt, dass nichts ist."))
+        for pr in res["problems"]:
+            print(f"[{pr['level'].upper():5}] {pr['title']}\n        " + pr["detail"].replace("\n", "\n        "))
+        print("\n" + t("Nicht erkennbar:"))
+        for b in paramod_check.BLIND_SPOTS:
+            print("  - " + t(b))
+    elif args.cmd == "backup":
+        import paramod_backup as bk
+        if args.bcmd == "export":
+            res = bk.export_backup(Path(args.target or bk.default_name()), md, gd, progress=_cli_progress)
+            print(t("\nGesichert: {n} Mods in {path}", n=res["mods"], path=res["path"]))
+        else:
+            res = bk.import_backup(args.source, overwrite=args.overwrite, mods_dir=md, game_dir=gd)
+            print(t("Eingespielt: {n} Mods.", n=len(res["restored"])))
+            for n, why in res["skipped"]:
+                print(t("  übersprungen: {n} ({why})", n=n, why=why))
     elif args.cmd == "list":
         mods = list_mods(md, gd)
         if not mods:
@@ -997,6 +1121,8 @@ def _run(args, md, gd) -> None:
                 tag += f"  [Nexus {m['nexus']['mod_id']}]"
                 if m["nexus"].get("latest"):
                     tag += t("  UPDATE: {x0}", x0=m['nexus']['latest'].get('version') or t('neue Datei'))
+            if m["label"]:
+                tag = f"  „{m['label']}“" + ("" if m["workshop"] else tag)
             print(f"[{status}] {m['name']}  <{m['kind']}>{ver}{tag}")
     elif args.cmd == "where":
         print(t("Steam-Bibliotheken:"))

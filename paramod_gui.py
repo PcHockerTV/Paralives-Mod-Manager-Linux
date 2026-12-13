@@ -218,6 +218,8 @@ class App(tk.Tk):
                     upd = t("Nexus · aktuell") if m["nexus"].get("checked_at") else t("Nexus · noch nicht geprüft")
             else:
                 upd = m["update_url"] or "—"
+            if m.get("label"):
+                label = f"{m['label']}  ({m['name'] if not m['workshop'] else m['workshop_id']})"
             self.tree.insert("", "end", iid=m["name"], tags=tags,
                              values=(dot, label, t(KIND_LABEL.get(m["kind"], m["kind"])),
                                      m["version"] or "", upd))
@@ -286,7 +288,8 @@ class App(tk.Tk):
         if any(m["workshop"] for m in self._selected()):
             messagebox.showinfo(
                 t("Workshop-Mods an/aus"),
-                t("Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\nparamod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte Mods einfach wieder herunterlädt.\n\nNicht-Workshop-Mods in der Auswahl schalte ich trotzdem um."),
+                t("Workshop-Mods schaltest du im Spiel um: Hauptmenü → Mods → Schalter neben der Mod.\n\nparamod kann das (noch) nicht selbst: Wo das Spiel speichert, welche Mods aus sind, ist nicht dokumentiert, und Ordner verschieben bringt nichts, weil Steam abonnierte Mods einfach wieder herunterlädt.") + "\n\n"
+                + t("Nicht-Workshop-Mods in der Auswahl schalte ich trotzdem um."),
                 parent=self)
         sel = [m for m in self._selected() if not m["workshop"]]
         if not sel:

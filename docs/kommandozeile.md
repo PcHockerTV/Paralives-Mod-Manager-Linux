@@ -10,6 +10,10 @@ paramod list
 paramod disable MeinMod
 paramod enable MeinMod
 paramod remove MeinMod
+paramod rename MeinMod.mod "Mein Lieblingssofa"   # nur Anzeigename, ohne Text: zurücksetzen
+paramod check                         # Konflikte & kaputte Mods suchen
+paramod backup export ~/mods.zip      # alle Mods + Namen + Quellen sichern (ohne Ziel: Datum im Namen)
+paramod backup import ~/mods.zip      # einspielen, vorhandene bleiben (--overwrite: ersetzen)
 paramod --mods-dir /pfad/zu/Mods list # Auto-Erkennung überschreiben (auch --game-dir)
 paramod gui                           # Oberfläche starten (--tk: Tkinter-Notlösung)
 ```
