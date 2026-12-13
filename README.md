@@ -8,7 +8,7 @@
 > Qt GUI (PySide6) with mod preview images (Tkinter fallback). It checks for mod updates via the official
 > **Nexus Mods** and **CurseForge** APIs, handles Nexus "Mod Manager Download" (`nxm://`) links on Linux
 > (no Premium needed) and lets you browse Paralives mods on both sites, with full descriptions and a
-> file list to pick the exact file/version. Drag & drop zips, `.paralives` files or folders onto the window to install. No embedded web browser, no scraping.
+> file list to pick the exact file/version. Download a ready-made archive from [Releases](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases). Drag & drop zips, `.paralives` files or folders onto the window to install. No embedded web browser, no scraping.
 >
 > **Fair to mod authors:** paramod never re-hosts or mirrors mod files. CurseForge files are fetched only
 > from CurseForge's own servers (`api.curseforge.com`, `*.forgecdn.net`), so they count towards the authors'
@@ -69,15 +69,33 @@ lokal beim Nutzer und landen nie im Repo. Einrichtung: [Nexus Mods](docs/nexus.m
 
 ## Installation
 
+**Fertiges Archiv (empfohlen):** unter [Releases](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases)
+die neueste `paramod-<version>.tar.gz` laden, entpacken, installieren. Kein root, kein git.
+
 ```bash
-git clone https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux.git
-cd Paralives-Mod-Manager-Linux
+curl -LO https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases/download/v0.9.0/paramod-0.9.0.tar.gz
+tar xzf paramod-0.9.0.tar.gz
+cd paramod-0.9.0
 ./install.sh          # legt 'paramod' in ~/.local/bin und einen Eintrag ins Anwendungsmenü
 paramod gui
 ```
 
-Aktualisieren: im geklonten Ordner `git pull && ./install.sh`. `install.sh` kopiert nur, was im Ordner
-liegt, ohne `git pull` installierst du also wieder die alte Version.
+Aktualisieren: neues Archiv laden und dessen `./install.sh` ausführen. Mods und Einstellungen bleiben.
+Versionen unter 1.0 sind als **Pre-Release** markiert, also: funktioniert, kann aber noch beißen.
+
+> **English:** grab the latest `paramod-<version>.tar.gz` from [Releases](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases),
+> extract it and run `./install.sh`, then `paramod gui`. To update, do the same with the newer archive.
+
+**Aus dem Quellcode** (für Neugierige und Mitmachende):
+
+```bash
+git clone https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux.git
+cd Paralives-Mod-Manager-Linux
+./install.sh
+```
+
+Hier heißt Aktualisieren `git pull && ./install.sh`. `install.sh` kopiert nur, was im Ordner liegt,
+ohne `git pull` installierst du also wieder die alte Version.
 
 `install.sh` nimmt PySide6 vom System, wenn es da ist, sonst legt es eine eigene venv an (kein sudo,
 ca. 100–200 MB, ja, Qt ist nicht klein). Ohne Qt: `./install.sh --no-qt`. Entfernen: `./install.sh --remove`.
@@ -99,6 +117,7 @@ WINEDLLOVERRIDES="winhttp=n,b" %command%
 | [BepInEx & Script-Mods](docs/bepinex.md) | Loader, Abhängigkeiten, wie paramod Zips einsortiert |
 | [Annahmen & offene Punkte](docs/annahmen.md) | was noch ungetestet ist, was noch fehlt |
 | [Versionsverlauf](CHANGELOG.md) | was sich wann geändert hat |
+| [Release bauen](docs/release.md) | wie ein neues Release entsteht (Tag → Archiv → GitHub-Release) |
 
 ## Mitmachen
 Bugs, falsche Pfade, kaputte Mods: bitte als [Issue](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/issues) melden.
