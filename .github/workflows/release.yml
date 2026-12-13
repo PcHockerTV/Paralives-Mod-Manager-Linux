@@ -1,0 +1,56 @@
+# Baut bei jedem Tag v* das Archiv und legt ein GitHub-Release an.
+# Versionen 0.x und alles mit Bindestrich (v1.0.0-rc1) werden als Pre-Release markiert.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Vorhandener Tag, z. B. v0.9.0 (baut das Archiv neu und lädt es hoch)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Version prüfen
+        run: |
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' paramod.py)
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG passt nicht zu __version__ = $VERSION in paramod.py"
+            exit 1
+          fi
+          grep -q "^## $VERSION" CHANGELOG.md || echo "::warning::CHANGELOG.md hat keinen Abschnitt für $VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Syntax-Check
+        run: python3 -m py_compile paramod*.py
+
+      - name: Archiv bauen
+        run: scripts/build-release.sh HEAD
+
+      - name: Release-Notes
+        run: scripts/release-notes.sh "$VERSION" > notes.md
+
+      - name: Release anlegen oder aktualisieren
+        run: |
+          PRE=""
+          case "$VERSION" in 0.*|*-*) PRE="--prerelease" ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/paramod-* --clobber
+          else
+            gh release create "$TAG" dist/paramod-* $PRE \
+              --title "ParaMod $VERSION" --notes-file notes.md --verify-tag
+          fi

@@ -24,7 +24,6 @@
 ## Noch nicht drin
 - CurseForge-Fingerprint-Abgleich für Mods, die nicht über paramod kamen.
 - Stöbern in der Tkinter-Notlösung (nur in der Qt-Oberfläche).
-- Lange Mod-Beschreibungen und Dateiauswahl im Stöbern (bisher Kurzbeschreibung und neueste Datei).
 - Workshop-Mods direkt an/aus schalten (Speicherort im Spiel unbekannt, siehe [Workshop](workshop.md)).
 - Nexus-Login per SSO statt API-Key (braucht eine bei Nexus registrierte App, kommt bei einer öffentlichen Version).
-- Drag & Drop in die GUI (mit Qt jetzt machbar, nur noch nicht gebaut).
+- Fertiges Paket als AppImage oder Flatpak (bisher Archiv + `install.sh`, siehe [Releases](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases)).

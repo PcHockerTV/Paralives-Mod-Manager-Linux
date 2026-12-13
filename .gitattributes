@@ -1,0 +1,4 @@
+# Nicht ins Release-Archiv (git archive)
+.github/ export-ignore
+scripts/ export-ignore
+.gitattributes export-ignore
