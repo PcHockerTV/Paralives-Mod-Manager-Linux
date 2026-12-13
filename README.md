@@ -7,7 +7,8 @@
 > BepInEx 5 and the BepInEx Configuration Manager from their official GitHub releases, and comes with a
 > Qt GUI (PySide6) with mod preview images (Tkinter fallback). It checks for mod updates via the official
 > **Nexus Mods** and **CurseForge** APIs, handles Nexus "Mod Manager Download" (`nxm://`) links on Linux
-> (no Premium needed) and lets you browse Paralives mods on both sites. No embedded web browser, no scraping.
+> (no Premium needed) and lets you browse Paralives mods on both sites, with full descriptions and a
+> file list to pick the exact file/version. Drag & drop zips, `.paralives` files or folders onto the window to install. No embedded web browser, no scraping.
 >
 > **Fair to mod authors:** paramod never re-hosts or mirrors mod files. CurseForge files are fetched only
 > from CurseForge's own servers (`api.curseforge.com`, `*.forgecdn.net`), so they count towards the authors'
@@ -27,7 +28,7 @@
 Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief im Wine-Prefix.
 `paramod` nimmt dir die Sucherei ab: mit Glas-Oberfläche oder von der Kommandozeile aus.
 
-**Status:** früher Prototyp, aktuell v0.7.0 ([Versionsverlauf](CHANGELOG.md)). Python 3.9+.
+**Status:** früher Prototyp, aktuell v0.9.0 ([Versionsverlauf](CHANGELOG.md)). Python 3.9+.
 
 ![Mods](docs/screenshot-mods.png)
 
@@ -44,7 +45,9 @@ Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief
 - **Script-Mods & BepInEx:** erkennt Script-Mods und Frameworks, holt BepInEx 5 automatisch dazu und
   installiert auf Wunsch den Configuration Manager. Mehr in [docs/bepinex.md](docs/bepinex.md).
 - **Stöbern:** Mods von Nexus Mods und CurseForge direkt in paramod suchen, mit Bildern, Kategorien und
-  Sortierung. Installierte Mods sind markiert.
+  Sortierung. Installierte Mods sind markiert. Doppelklick zeigt die volle Beschreibung und alle Dateien,
+  dort suchst du dir die gewünschte Datei/Version aus.
+- **Drag & Drop:** Zips, `.paralives`-Dateien, `.dll`s und Mod-Ordner einfach aufs Fenster ziehen.
 - **Nexus-Ein-Klick:** „Mod Manager Download“ auf Nexus klicken, paramod lädt und installiert. Ohne Premium.
 - **Steam Workshop:** Abos mit Titel anzeigen, Seite öffnen, Abo über Steam kündigen.
 - **Oberfläche:** Qt mit Glas-Look und Vorschaubild pro Mod, alte Tkinter-GUI als Notlösung.

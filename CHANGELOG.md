@@ -2,6 +2,17 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.9.0 (2026-12-13)
+- **Drag & Drop:** Zips, `.paralives`-Dateien, `.dll`s und Mod-Ordner aufs Fenster ziehen = installieren,
+  genau wie „＋ Mod installieren“ (Warteschlange, Überschreiben-Nachfrage). Mehrere auf einmal gehen.
+  Was paramod nicht kann (Rar, 7z …), steht als Fehler unter „Downloads“.
+- **Mod-Details im Stöbern:** Doppelklick (oder „Beschreibung und Dateien“) zeigt die volle Beschreibung
+  (Nexus-BBCode und CurseForge-HTML werden zu lesbarem Text mit Überschriften, Listen, Links und Bildern;
+  Skripte, iframes und Nicht-http-Links fliegen raus) und die Dateiliste mit Art, Version, Größe und Datum.
+  Gewünschte Datei/Version auswählen und installieren. Ohne Nexus Premium öffnet sich genau diese Datei auf
+  Nexus („Mod Manager Download“), bei CurseForge gilt weiter `allowModDistribution`.
+- Neues Modul `paramod_details.py` (Nexus GraphQL `legacyModsByDomain` + `modFiles`, mit Key Rückfall auf v1).
+
 ## 0.8.1 (2026-12-13)
 - Anzeigename **ParaMod** (Fenster, Kopf, Startmenü). Befehl, Paket und Ordner heißen weiter `paramod`.
 - Tab-Leiste sitzt jetzt exakt in der Mitte, „Paralives Mod Manager · Version“ steht unten rechts.
