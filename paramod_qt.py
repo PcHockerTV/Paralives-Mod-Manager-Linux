@@ -14,7 +14,9 @@ Fehlt PySide6, startet paramod automatisch die alte Tkinter-Oberfläche (paramod
 """
 from __future__ import annotations
 
+import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,17 +25,17 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
-                            Signal)
+                            QUrl, Signal)
 from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-                           QRadialGradient)
+                           QRadialGradient, QTextDocument)
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
                                QDialog, QGridLayout, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
-                               QStackedWidget, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget,
-                               QCheckBox)
+                               QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QVBoxLayout,
+                               QWidget, QCheckBox)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
@@ -41,6 +43,7 @@ import paramod_backup as bk  # noqa: E402
 import paramod_browse as br  # noqa: E402
 import paramod_check as chk  # noqa: E402
 import paramod_curseforge as cf  # noqa: E402
+import paramod_details as dt  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
 import paramod_reset as reset  # noqa: E402
@@ -122,6 +125,16 @@ QMenu::separator { height: 1px; background: rgba(255,255,255,34); margin: 5px 10
 QCheckBox::indicator { width: 18px; height: 18px; border-radius: 6px;
   border: 1px solid rgba(255,255,255,90); background: rgba(255,255,255,20); }
 QCheckBox::indicator:checked { background: rgba(124,156,255,220); }
+QTextBrowser { background: rgba(0,0,0,40); border: 1px solid rgba(255,255,255,30); border-radius: 14px;
+  padding: 10px 6px 10px 14px; selection-background-color: rgba(124,156,255,160); }
+QListWidget[files="true"]::item { padding: 8px 10px; margin: 2px 0; border-radius: 11px;
+  border: 1px solid rgba(255,255,255,22); background: rgba(255,255,255,10); }
+QListWidget[files="true"]::item:hover { background: rgba(255,255,255,26); }
+QListWidget[files="true"]::item:selected { background: rgba(124,156,255,95); border-color: rgba(170,195,255,170);
+  color: white; }
+QListWidget[files="true"]::item:disabled { color: rgba(244,246,252,90); }
+QLabel#dropzone { background: rgba(18,22,40,170); border: 2px dashed rgba(170,195,255,210); border-radius: 26px;
+  font-size: 17pt; font-weight: 650; color: white; }
 QComboBox { background: rgba(0,0,0,55); border: 1px solid rgba(255,255,255,40); border-radius: 12px;
   padding: 6px 30px 6px 12px; min-width: 110px; combobox-popup: 0; }
 QComboBox:hover { border-color: rgba(150,178,255,160); }
@@ -1062,6 +1075,76 @@ class ResetDialog(QDialog):
         return self.chk_backup.isEnabled() and self.chk_backup.isChecked()
 
 
+DESC_CSS = """
+a { color: #a9bdff; text-decoration: none; }
+h1, h2 { font-size: 15pt; font-weight: 700; margin: 10px 0 4px 0; }
+h3, h4 { font-size: 12pt; font-weight: 650; margin: 8px 0 2px 0; }
+blockquote { margin: 6px 14px; color: rgba(244,246,252,170); }
+pre, code { font-family: monospace; background: rgba(255,255,255,20); }
+td, th { padding: 3px 8px; }
+"""
+DESC_MAX_IMAGES = 40  # mehr lädt keiner freiwillig herunter
+
+
+class DescBrowser(QTextBrowser):
+    """Mod-Beschreibung. Bilder kommen über den Bild-Cache der Oberfläche (ImageJob), Links öffnen
+    im echten Browser. QTextBrowser selbst lädt nichts aus dem Netz und führt nichts aus."""
+
+    def __init__(self, app: "MainWindow") -> None:
+        super().__init__()
+        self.app = app
+        self.images: list[str] = []
+        self._html = ""
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self._open)
+        self.document().setDefaultStyleSheet(DESC_CSS)
+        self._rerender = QTimer(self, singleShot=True, interval=250, timeout=self._apply)
+        self.viewport().setAutoFillBackground(False)
+
+    def show_html(self, body: str, images: list[str] | None = None) -> None:
+        self.images = list(images or [])[:DESC_MAX_IMAGES]
+        self._html = body
+        for url in self.images:
+            self.app._want_image(url)
+        self._apply(keep_scroll=False)
+
+    def refresh_soon(self) -> None:
+        self._rerender.start()
+
+    def _apply(self, keep_scroll: bool = True) -> None:
+        pos = self.verticalScrollBar().value() if keep_scroll else 0
+        doc = QTextDocument(self)
+        doc.setDefaultStyleSheet(DESC_CSS)
+        doc.setDefaultFont(self.font())
+        self.setDocument(doc)
+        self.setHtml(self._html)
+        self.verticalScrollBar().setValue(pos)
+
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        super().resizeEvent(e)
+        if self.images:
+            self._rerender.start()  # Bilder an die neue Breite anpassen
+
+    def loadResource(self, kind: int, url: QUrl):  # noqa: N802
+        if kind == QTextDocument.ImageResource:
+            key = url.toString()
+            pix = self.app._net_images.get(key) if key in self.images else None
+            if pix is None:
+                return QImage()  # noch nicht da (oder zu viele/ungültig): Platz bleibt leer
+            width = max(80, self.viewport().width() - 40)
+            img = pix.toImage()
+            return img.scaledToWidth(width, Qt.SmoothTransformation) if img.width() > width else img
+        return None
+
+    def _open(self, url: QUrl) -> None:
+        link = dt.safe_link(url.toString())
+        if link:
+            pm.open_url(link)
+
+
+DROP_EXT = (".zip", ".paralives", ".dll")
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -1106,6 +1189,9 @@ class MainWindow(QMainWindow):
         self._b_token = 0
         self._b_source = "nexus"
         self._b_loading = False
+        self._d_item: dict | None = None      # Mod in der Detailansicht
+        self._d_files: list[dict] = []
+        self._d_token = 0
         # Downloads: Warteschlange + Verlauf dieser Sitzung (siehe „Downloads“-Tab)
         self.downloads: list[dict] = []
         self._dl_seq = 0
@@ -1117,6 +1203,10 @@ class MainWindow(QMainWindow):
         self._watch.start()
         self._ipc: QLocalServer | None = None
         self._start_ipc()
+        # Drag & Drop: Dateien/Ordner irgendwo aufs Fenster ziehen = installieren. Läuft über einen
+        # Filter auf der ganzen App, damit Suchfelder und Listen die Dateien nicht selbst schlucken.
+        self._drop_hide = QTimer(self, singleShot=True, interval=150, timeout=self._hide_dropzone)
+        QApplication.instance().installEventFilter(self)
         self.refresh()
 
     # ------------------------------------------------------------------ Aufbau
@@ -1169,6 +1259,14 @@ class MainWindow(QMainWindow):
         foot.addSpacing(12)
         foot.addWidget(label(f"Paralives Mod Manager · v{pm.__version__}", muted=True))
         root.addLayout(foot)
+        head_, sub_ = t("Loslassen zum Installieren\nZips, .paralives-Dateien und Mod-Ordner").split("\n", 1)
+        self.dropzone = QLabel(f"{html.escape(head_)}<br><span style='font-size:11pt; font-weight:400; "
+                               f"color:rgba(244,246,252,190)'>{html.escape(sub_)}</span>", self.backdrop)
+        self.dropzone.setTextFormat(Qt.RichText)
+        self.dropzone.setObjectName("dropzone")
+        self.dropzone.setAlignment(Qt.AlignCenter)
+        self.dropzone.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.dropzone.hide()
         self.show_page("mods")
 
     def show_page(self, key: str) -> None:
@@ -1458,7 +1556,7 @@ class MainWindow(QMainWindow):
         total = len(self._mods)
         if not total:
             self.empty_hint.setText(t("Noch keine Mods. Oben in der Leiste auf „＋ Mod installieren“.\n"
-                                      "Zip, Ordner, .paralives oder .dll gehen."))
+                                      "Zip, Ordner, .paralives oder .dll gehen. Oder einfach aufs Fenster ziehen."))
         else:
             self.empty_hint.setText(t("Nichts gefunden für „{q}“. Tippfehler oder einfach nicht da.",
                                       q=self.m_query.text().strip()))
@@ -1780,9 +1878,72 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, t("Mod auswählen"), str(Path.home() / "Downloads"),
                                               t("Mods (*.zip *.paralives *.dll);;Alle Dateien (*)"))
         if path:
-            self.enqueue(Path(path).name, t("Datei"), lambda: self._install_and_identify(path),
+            self.install_paths([path])
+
+    def install_paths(self, paths: list[str]) -> None:
+        """Dateien/Ordner in die Warteschlange, genau wie „Mod installieren“ (auch für Drag & Drop)."""
+        for path in paths:
+            p = Path(path)
+            what = t("Ordner") if p.is_dir() else t("Datei")
+            self.enqueue(p.name, what, lambda path=path: self._install_and_identify(path),
                          done=lambda name: t("Installiert: {name}", name=name),
-                         on_error=lambda e: self._maybe_force(path, e), local=True)
+                         on_error=lambda e, path=path: self._maybe_force(path, e), local=True)
+
+    # Drag & Drop
+    @staticmethod
+    def _dropped_paths(mime) -> list[str]:
+        if not mime or not mime.hasUrls():
+            return []
+        return [u.toLocalFile() for u in mime.urls() if u.isLocalFile() and u.toLocalFile()]
+
+    def _droppable(self, path: str) -> bool:
+        p = Path(path)
+        return p.is_dir() or p.suffix.lower() in DROP_EXT
+
+    def eventFilter(self, obj, e) -> bool:  # noqa: N802
+        kind = e.type()
+        if kind not in (QEvent.DragEnter, QEvent.DragMove, QEvent.DragLeave, QEvent.Drop):
+            return False
+        if not isinstance(obj, QWidget) or obj.window() is not self:
+            return False
+        if kind == QEvent.DragLeave:
+            self._drop_hide.start()  # beim Wechsel zwischen Kind-Widgets nicht flackern
+            return False
+        paths = self._dropped_paths(e.mimeData())
+        if not paths:
+            return False
+        if kind in (QEvent.DragEnter, QEvent.DragMove):
+            e.acceptProposedAction()
+            self._drop_hide.stop()
+            if not self.dropzone.isVisible():
+                self.dropzone.setGeometry(self.backdrop.rect().adjusted(14, 14, -14, -14))
+                self.dropzone.raise_()
+                self.dropzone.show()
+            return True
+        e.acceptProposedAction()
+        self._hide_dropzone()
+        self._drop(paths)
+        return True
+
+    def _hide_dropzone(self) -> None:
+        self.dropzone.hide()
+
+    def _drop(self, paths: list[str]) -> None:
+        ok = [p for p in paths if self._droppable(p)]
+        bad = [Path(p).name for p in paths if p not in ok]
+        if ok:
+            self.install_paths(ok)
+        if bad:
+            msg = t("Kann ich nicht installieren: {names}. Nur Zips, .paralives, .dll und Ordner. "
+                    "Rar und 7z bitte vorher auspacken.", names=", ".join(bad))
+            for name in bad:  # steht dann auch unter „Downloads“, falls die Meldung untergeht
+                e = self.enqueue(name, t("Datei"), None, local=True)
+                e.update(state="error", msg=t("Nicht installierbar"), finished=time.time())
+            self._refresh_downloads()
+            if ok:
+                self.say(msg)
+            else:
+                QMessageBox.information(self, t("Nicht installierbar"), msg)
 
     def _install_and_identify(self, path: str, force: bool = False) -> str:
         name = pm.install_mod(path, force=force, progress=self._progress)
@@ -2196,8 +2357,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ Stöbern
     def _build_browse(self) -> QWidget:
-        page = QWidget()
-        outer = QVBoxLayout(page)
+        grid = QWidget()
+        outer = QVBoxLayout(grid)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(14)
 
@@ -2246,7 +2407,7 @@ class MainWindow(QMainWindow):
         self.b_list.verticalScrollBar().setSingleStep(24)
         self.b_list.viewport().setAutoFillBackground(False)
         self.b_list.itemSelectionChanged.connect(self._browse_selected)
-        self.b_list.itemDoubleClicked.connect(lambda _: self.browse_install())
+        self.b_list.itemDoubleClicked.connect(lambda _: self.browse_details())
         self.b_list.verticalScrollBar().valueChanged.connect(self._browse_scrolled)
         ll.addWidget(self.b_list, 1)
         self.b_empty_box = QWidget()
@@ -2285,6 +2446,8 @@ class MainWindow(QMainWindow):
             w.setTextInteractionFlags(Qt.TextSelectableByMouse)
             dl.addWidget(w)
         dl.addStretch(1)
+        self.b_details = button(t("Beschreibung und Dateien"), self.browse_details)
+        dl.addWidget(self.b_details)
         self.b_install = button(t("Installieren"), self.browse_install, accent=True)
         self.b_open = button(t("Seite öffnen"), self.browse_open)
         r = QHBoxLayout()
@@ -2294,10 +2457,197 @@ class MainWindow(QMainWindow):
         row.addWidget(self.b_detail)
         outer.addLayout(row, 1)
 
+        self.b_stack = QStackedWidget()
+        self.b_stack.addWidget(grid)
+        self.b_stack.addWidget(self._build_browse_detail())
         self._set_source("nexus", search=False)
+        return self.b_stack
+
+    def _build_browse_detail(self) -> QWidget:
+        """Detailansicht: volle Beschreibung links, Bild + Dateiliste rechts."""
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
+
+        bar, bl = glass_box(QHBoxLayout, margins=(10, 8, 14, 8), radius=22, tint=16, shadow=False)
+        bl.setSpacing(12)
+        bl.addWidget(button(t("← Zurück"), self.browse_back))
+        titles = QVBoxLayout()
+        titles.setSpacing(0)
+        self.d_title = label("", h2=True)
+        self.d_meta = label("", muted=True)
+        titles.addWidget(self.d_title)
+        titles.addWidget(self.d_meta)
+        bl.addLayout(titles, 1)
+        self.d_open = button(t("Seite öffnen"), self.browse_open)
+        bl.addWidget(self.d_open)
+        outer.addWidget(bar)
+        QShortcut(QKeySequence(Qt.Key_Escape), page, activated=self.browse_back)
+
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        left, ll = glass_box(margins=(12, 12, 12, 12))
+        self.d_desc = DescBrowser(self)
+        ll.addWidget(self.d_desc, 1)
+        row.addWidget(left, 1)
+
+        right, rl = glass_box(margins=(14, 14, 14, 16))
+        right.setFixedWidth(370)
+        self.d_big = QLabel()
+        self.d_big.setFixedSize(342, 192)
+        self.d_big.setAlignment(Qt.AlignCenter)
+        rl.addWidget(self.d_big)
+        rl.addSpacing(8)
+        rl.addWidget(label(t("Dateien"), h3=True))
+        self.d_files = prop(QListWidget(), files=True)
+        self.d_files.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.d_files.setWordWrap(True)
+        self.d_files.viewport().setAutoFillBackground(False)
+        self.d_files.itemSelectionChanged.connect(self._d_file_selected)
+        self.d_files.itemDoubleClicked.connect(lambda _: self.browse_install_file())
+        rl.addWidget(self.d_files, 1)
+        self.d_file_info = label("", muted=True, wrap=True)
+        self.d_file_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.d_file_info.setMaximumHeight(110)
+        rl.addWidget(self.d_file_info)
+        self.d_hint = label("", muted=True, wrap=True)
+        rl.addWidget(self.d_hint)
+        self.d_install = button(t("Diese Datei installieren"), self.browse_install_file, accent=True)
+        rl.addWidget(self.d_install)
+        row.addWidget(right)
+        outer.addLayout(row, 1)
         return page
 
+    def browse_details(self) -> None:
+        it = self._browse_item()
+        if not it:
+            return
+        self._d_item, self._d_files = dict(it), []
+        self._d_token += 1
+        token = self._d_token
+        self.d_title.setText(it["name"])
+        bits = [t("von {who}", who=it["author"] or "?")]
+        if it.get("version"):
+            bits.append(f"Version {it['version']}")
+        if it.get("category"):
+            bits.append(it["category"])
+        bits.append(f"{short_num(it['downloads'])} Downloads")
+        if it.get("updated"):
+            bits.append(t("aktualisiert {d}", d=it["updated"]))
+        self.d_meta.setText(" · ".join(bits))
+        self._d_image()
+        summary = html.escape(it.get("summary") or "")
+        self.d_desc.show_html(f"<p><i>{summary}</i></p><p>" + html.escape(t("Lade Beschreibung …")) + "</p>")
+        self.d_files.clear()
+        self.d_file_info.setText(t("Frage {src} nach den Dateien …", src=br.SOURCES[it["source"]]))
+        self.d_hint.setText("")
+        self.d_install.setEnabled(False)
+        self.b_stack.setCurrentIndex(1)
+
+        def got(res, err):
+            if token != self._d_token:
+                return  # inzwischen eine andere Mod geöffnet
+            if err:
+                self.d_desc.show_html(f"<p><i>{summary}</i></p><p>"
+                                      + html.escape(t("Beschreibung ließ sich nicht laden: {e}", e=err)) + "</p>")
+                self.d_file_info.setText(t("Keine Dateiliste. Über „Seite öffnen“ geht's trotzdem."))
+                return
+            self.d_desc.show_html(res["html"], res["images"])
+            self._d_files = res["files"]
+            for f in self._d_files:
+                cat = t(dt.CATEGORY_LABEL.get(f["category"], f["category"].title()))
+                bits = [cat] + ([f"v{f['version']}"] if f.get("version") else [])
+                if f.get("size"):
+                    bits.append(human_size(f["size"]))
+                if f.get("date"):
+                    bits.append(f["date"])
+                w = QListWidgetItem(("★ " if f.get("primary") else "") + f"{f['name']}\n" + " · ".join(bits))
+                w.setData(Qt.UserRole, f)
+                if not f.get("available", True):
+                    w.setFlags(w.flags() & ~Qt.ItemIsEnabled)
+                self.d_files.addItem(w)
+            first = next((i for i in range(self.d_files.count())
+                          if self.d_files.item(i).flags() & Qt.ItemIsEnabled), None)
+            if first is None:
+                self.d_file_info.setText(t("Keine Dateien gefunden. Seltsam, aber nicht mein Fehler."))
+            else:
+                self.d_files.setCurrentRow(first)
+        self.pool.start(BgJob(lambda: dt.details(it), self.bridge, got))
+
+    def browse_back(self) -> None:
+        if self.b_stack.currentIndex() == 1:
+            self._d_token += 1
+            self.b_stack.setCurrentIndex(0)
+
+    def _d_image(self) -> None:
+        it = self._d_item
+        if not it:
+            return
+        self._want_image(it.get("image_url"))
+        url = it.get("image_url") if self._net_images.get(it.get("image_url") or "") else it.get("thumb_url")
+        self.d_big.setPixmap(self.net_thumb(url, it["name"], self.d_big.size(), 16))
+
+    def _d_file(self) -> dict | None:
+        sel = self.d_files.selectedItems()
+        return sel[0].data(Qt.UserRole) if sel else None
+
+    def _d_file_selected(self) -> None:
+        it, f = self._d_item, self._d_file()
+        if not it or not f:
+            self.d_install.setEnabled(False)
+            return
+        info = (f.get("description") or "").strip()
+        info = html.unescape(re.sub(r"<br\s*/?>", "\n", re.sub(r"\[/?\w+[^\]]*\]", "", info)))
+        self.d_file_info.setText(info[:400] + ("…" if len(info) > 400 else ""))
+        inst = t("Installiert als {name}.", name=it["installed"]) + " " if it.get("installed") else ""
+        self.d_install.setEnabled(True)
+        if it["source"] == "curseforge":
+            if not it.get("distributable", True):
+                self.d_install.setText(t("Auf CurseForge laden"))
+                self.d_hint.setText(inst + t("Der Autor erlaubt Downloads nur über CurseForge selbst. "
+                                             "Zip dort laden, dann aufs Fenster ziehen."))
+            else:
+                self.d_install.setText(t("Diese Datei installieren"))
+                self.d_hint.setText(inst + t("Lädt direkt über die CurseForge-API."))
+        elif nx.is_premium():
+            self.d_install.setText(t("Diese Datei installieren"))
+            self.d_hint.setText(inst + t("Premium: lädt direkt."))
+        else:
+            self.d_install.setText(t("Über Nexus laden"))
+            self.d_hint.setText(inst + t("Öffnet genau diese Datei auf Nexus. Dort „Mod Manager Download“ "
+                                         "klicken, paramod übernimmt den Rest."))
+
+    def browse_install_file(self) -> None:
+        it, f = self._d_item, self._d_file()
+        if not it or not f or not f.get("available", True):
+            return
+        label_ = f"{it['name']} · {f['name']}"
+        if it["source"] == "curseforge" and not it.get("distributable", True):
+            pm.open_url(dt.file_page(it, f["id"]))
+            self.say(t("Geöffnet. Der Autor will, dass du über CurseForge lädst. Respektieren wir mal."))
+            return
+        if it["source"] == "nexus" and not nx.is_premium():
+            if nx.nxm_handler() != nx.NXM_DESKTOP and self.ask(
+                    "nxm-Links", t("paramod ist noch nicht als Öffner für „Vortex“-Links "
+                    "eingetragen. Jetzt eintragen?")):
+                self._register_nxm()
+            pm.open_url(dt.file_page(it, f["id"]))
+            self.say(t("„{name}“: im Browser „Mod Manager Download“ klicken, paramod übernimmt.", name=label_))
+            return
+
+        def done(res):
+            name, url = res
+            if url:
+                pm.open_url(url)
+                return t("Download hier nicht erlaubt, Seite geöffnet.")
+            self._mark_installed(it, name)
+            return t("Installiert: {name}", name=name)
+        self.enqueue(label_, br.SOURCES[it["source"]], lambda: dt.install_file(it, f["id"], self._progress),
+                     done=done)
+
     def _set_source(self, source: str, search: bool = True) -> None:
+        self.browse_back()
         self._b_source = source
         for k, b in self.src_btns.items():
             b.setChecked(k == source)
@@ -2347,6 +2697,7 @@ class MainWindow(QMainWindow):
             self._set_source(source, search=False)
             return
         if not more:
+            self.browse_back()
             self._b_token += 1
             self._b_items, self._b_total = [], 0
             self.b_list.clear()
@@ -2408,12 +2759,13 @@ class MainWindow(QMainWindow):
         if not it:
             self.b_big.setPixmap(placeholder(br.SOURCES[self._b_source], self.b_big.size(), 16))
             self.b_title.setText(br.SOURCES[self._b_source])
-            self.b_meta.setText(t("Mod anklicken für Details. Doppelklick installiert."))
+            self.b_meta.setText(t("Mod anklicken für Details. Doppelklick zeigt Beschreibung und Dateien."))
             self.b_summary.setText("")
             self.b_hint.setText("")
             self.b_install.setText(t("Installieren"))
             self.b_install.setEnabled(False)
             self.b_open.setEnabled(False)
+            self.b_details.setEnabled(False)
             return
         self._want_image(it.get("image_url"))
         img_url = it.get("image_url") if self._net_images.get(it.get("image_url") or "") else it.get("thumb_url")
@@ -2433,6 +2785,7 @@ class MainWindow(QMainWindow):
         self.b_install.setText(text)
         self.b_install.setEnabled(True)
         self.b_open.setEnabled(True)
+        self.b_details.setEnabled(True)
         self.b_hint.setText(hint)
 
     def _install_label(self, it: dict) -> tuple[str, str]:
@@ -2489,10 +2842,13 @@ class MainWindow(QMainWindow):
         for d in self._b_items:
             if d["source"] == it["source"] and d["id"] == it["id"]:
                 d["installed"] = name
+        if self._d_item and self._d_item["source"] == it["source"] and self._d_item["id"] == it["id"]:
+            self._d_item["installed"] = name
+            self._d_file_selected()
         self._browse_selected()
 
     def browse_open(self) -> None:
-        it = self._browse_item()
+        it = self._d_item if self.b_stack.currentIndex() == 1 else self._browse_item()
         if it:
             pm.open_url(it["page_url"])
 
@@ -2511,6 +2867,10 @@ class MainWindow(QMainWindow):
         it = self._browse_item()
         if it and url in (it.get("image_url"), it.get("thumb_url")):
             self._browse_selected()
+        if self._d_item and url in (self._d_item.get("image_url"), self._d_item.get("thumb_url")):
+            self._d_image()
+        if url in self.d_desc.images:
+            self.d_desc.refresh_soon()
 
     def net_thumb(self, url: str | None, name: str, size: QSize, radius: int) -> QPixmap:
         img = self._net_images.get(url or "")

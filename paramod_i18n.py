@@ -51,6 +51,42 @@ def t(text: str, **kw) -> str:
 
 # Deutsch → Englisch. Der Ton bleibt gleich genervt, nur eben auf Englisch.
 EN: dict[str, str] = {
+    # Drag & Drop, Mod-Details im Stöbern (v0.9.0)
+    "Loslassen zum Installieren\nZips, .paralives-Dateien und Mod-Ordner":
+        "Drop to install\nZips, .paralives files and mod folders",
+    "Kann ich nicht installieren: {names}. Nur Zips, .paralives, .dll und Ordner. Rar und 7z bitte vorher auspacken.":
+        "Can't install: {names}. Only zips, .paralives, .dll and folders. Unpack rar and 7z first, please.",
+    "Nicht installierbar": "Not installable",
+    "Beschreibung und Dateien": "Description and files",
+    "Mod anklicken für Details. Doppelklick zeigt Beschreibung und Dateien.":
+        "Click a mod for details. Double-click shows description and files.",
+    "← Zurück": "← Back",
+    "Dateien": "Files",
+    "Diese Datei installieren": "Install this file",
+    "Lade Beschreibung …": "Loading description …",
+    "Frage {src} nach den Dateien …": "Asking {src} for the files …",
+    "Beschreibung ließ sich nicht laden: {e}": "Couldn't load the description: {e}",
+    "Keine Dateiliste. Über „Seite öffnen“ geht's trotzdem.": "No file list. “Open page” still works.",
+    "Keine Dateien gefunden. Seltsam, aber nicht mein Fehler.": "No files found. Weird, but not my fault.",
+    "Keine Beschreibung. Der Autor lässt die Mod für sich sprechen.":
+        "No description. The author lets the mod speak for itself.",
+    "Nexus kennt die Mod {id} nicht (mehr).": "Nexus doesn't know mod {id} (anymore).",
+    "Video ansehen": "Watch video",
+    "Der Autor erlaubt Downloads nur über CurseForge selbst. Zip dort laden, dann aufs Fenster ziehen.":
+        "The author only allows downloads through CurseForge itself. Get the zip there, then drag it onto the window.",
+    "Öffnet genau diese Datei auf Nexus. Dort „Mod Manager Download“ klicken, paramod übernimmt den Rest.":
+        "Opens exactly this file on Nexus. Click “Mod Manager Download” there, paramod handles the rest.",
+    "„{name}“: im Browser „Mod Manager Download“ klicken, paramod übernimmt.":
+        "“{name}”: click “Mod Manager Download” in the browser, paramod takes over.",
+    "Hauptdatei": "Main file",
+    "Update": "Update",
+    "Optional": "Optional",
+    "Sonstiges": "Miscellaneous",
+    "Alte Version": "Old version",
+    "Archiviert": "Archived",
+    "Release": "Release",
+    "Beta": "Beta",
+    "Alpha": "Alpha",
     # Alles zurücksetzen (v0.8.0)
     "Alles zurücksetzen": "Reset everything",
     "Alles zurücksetzen …": "Reset everything …",
@@ -133,8 +169,8 @@ EN: dict[str, str] = {
     "Automatisch (System)": "Automatic (system)",
 
     # Mods-Tab
-    "Noch keine Mods. Oben in der Leiste auf „＋ Mod installieren“.\nZip, Ordner, .paralives oder .dll gehen.":
-        "No mods yet. Hit “＋ Install mod” in the bar above.\nZip, folder, .paralives or .dll all work.",
+    "Noch keine Mods. Oben in der Leiste auf „＋ Mod installieren“.\nZip, Ordner, .paralives oder .dll gehen. Oder einfach aufs Fenster ziehen.":
+        "No mods yet. Hit “＋ Install mod” in the bar above.\nZip, folder, .paralives or .dll all work. Or just drag them onto the window.",
     "An / Aus": "On / Off",
     "An / Aus …": "On / Off …",
     "Entfernen": "Remove",

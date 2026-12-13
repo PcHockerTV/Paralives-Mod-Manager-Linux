@@ -24,11 +24,23 @@ unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
 - **Stöbern:** Mods von Nexus Mods und CurseForge direkt in paramod suchen, mit Bildern, Kategorien und
   Sortierung (beliebt, Downloads, neu, aktualisiert, Name). Rechts Details, darunter „Installieren“ bzw.
   „Über Nexus laden“ und „Seite öffnen“. Bereits installierte Mods sind markiert.
+  **Doppelklick** (oder „Beschreibung und Dateien“) öffnet die Detailansicht: links die volle Beschreibung
+  (Nexus-BBCode bzw. CurseForge-HTML, lesbar aufbereitet, mit Bildern; Links öffnen im Browser, Videos als
+  Link), rechts alle Dateien mit Art (Hauptdatei, Optional, Update, alte Version …), Version, Größe und Datum.
+  Datei anklicken, „Diese Datei installieren“. Ohne Nexus Premium öffnet sich genau diese Datei auf Nexus,
+  dort „Mod Manager Download“ klicken. Verbietet ein CurseForge-Autor Fremd-Downloads, öffnet sich die
+  Dateiseite auf CurseForge. `Esc` oder „Zurück“ führt zur Übersicht.
   Wie das unter der Haube läuft: [Nexus](nexus.md#stöbern), [CurseForge](curseforge.md).
 - **Loader:** BepInEx und Configuration Manager mit einem Klick installieren/aktualisieren/entfernen
   („Alles Empfohlene installieren“), dazu ein Check, ob die Steam-Startoption gesetzt ist (mit Kopier-Knopf).
 - **Einstellungen:** Pfade überschreiben, falls die Erkennung danebenliegt. Nexus- und CurseForge-API-Key
   eintragen und paramod als Öffner für `nxm://`-Links eintragen.
+
+## Drag & Drop
+Mod-Dateien und -Ordner (Zip, `.paralives`, `.dll`, Ordner) einfach irgendwo aufs Fenster ziehen, egal in
+welchem Tab. Läuft exakt wie „＋ Mod installieren“: über die Warteschlange unter „Downloads“, mit
+Nachfrage, falls die Mod schon da ist. Mehrere auf einmal gehen auch. Rar/7z kann paramod nicht auspacken,
+die landen als Fehler unter „Downloads“.
 
 ## Mods-Tab
 - **Mehrere auf einmal:** „Auswählen“ macht Häkchen sichtbar, ein Klick hakt an/ab, unten gibt's „Alle“,
