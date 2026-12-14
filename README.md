@@ -18,7 +18,7 @@ third-party downloads (`allowModDistribution: false` / no `downloadUrl`), paramo
 CurseForge page. No ads, no paid features, no telemetry, no embedded web browser, no scraping.
 Details: [docs/curseforge.md](docs/curseforge.md) (German).
 
-**Status:** early prototype, currently v0.9.0 ([changelog](CHANGELOG.md)). Python 3.9+.
+**Status:** early prototype, currently v0.12.0 ([changelog](CHANGELOG.md)). Python 3.9+.
 
 ![Mods](docs/screenshot-mods.png)
 
@@ -68,9 +68,9 @@ locally with the user and never end up in the repo. Setup: [Nexus Mods](docs/nex
 [Releases](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases), extract it, install it. No root, no git.
 
 ```bash
-curl -LO https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases/download/v0.9.0/paramod-0.9.0.tar.gz
-tar xzf paramod-0.9.0.tar.gz
-cd paramod-0.9.0
+curl -LO https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases/download/v0.12.0/paramod-0.12.0.tar.gz
+tar xzf paramod-0.12.0.tar.gz
+cd paramod-0.12.0
 ./install.sh          # puts 'paramod' into ~/.local/bin and adds an entry to the application menu
 paramod gui
 ```
