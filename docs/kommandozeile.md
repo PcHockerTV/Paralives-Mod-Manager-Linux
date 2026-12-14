@@ -14,6 +14,12 @@ paramod rename MeinMod.mod "Mein Lieblingssofa"   # nur Anzeigename, ohne Text: 
 paramod check                         # Konflikte & kaputte Mods suchen (ohne die in der GUI ignorierten)
 paramod check --all                   # … inklusive ignorierter
 paramod check --unignore-all          # alle ignorierten wieder einblenden
+paramod profile list                  # Profile, * = aktiv
+paramod profile create Test --switch  # neues, leeres Profil (--copy: Mods des aktiven übernehmen)
+paramod profile switch Hauptprofil    # wechseln (Name oder ID; Spiel vorher beenden)
+paramod profile rename Test "Nur Möbel"
+paramod profile duplicate "Nur Möbel" # Kopie (optional mit neuem Namen)
+paramod profile delete "Nur Möbel"    # Profil weg, Mods bleiben
 paramod backup export ~/mods.zip      # alle Mods + Namen + Quellen sichern (ohne Ziel: Datum im Namen)
 paramod backup import ~/mods.zip      # einspielen, vorhandene bleiben (--overwrite: ersetzen)
 paramod --mods-dir /pfad/zu/Mods list # Auto-Erkennung überschreiben (auch --game-dir)

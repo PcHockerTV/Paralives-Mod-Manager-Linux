@@ -34,7 +34,7 @@ from pathlib import Path
 
 from paramod_i18n import t
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -609,6 +609,7 @@ def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = 
         raise ParamodError(t(GAME_DATA_HINT))
     _remove(name, state, mods_dir, game_dir, kind)
     state["labels"].pop(name, None)  # nur hier: Updates laufen über _remove und behalten den Namen
+    _profiles_rename(state, name, None)  # weg ist weg, auch aus allen Profilen
     save_state(state)
 
 
@@ -629,13 +630,27 @@ def set_label(name: str, label: str | None) -> str | None:
 
 
 def move_label(old: str, new: str) -> None:
-    """Update hat die Mod unter neuem Ordnernamen installiert: Anzeigenamen mitnehmen."""
+    """Update hat die Mod unter neuem Ordnernamen installiert: Anzeigenamen und Profil-Zugehörigkeit
+    mitnehmen (sonst wäre die aktualisierte Mod in allen anderen Profilen plötzlich aus)."""
     if old == new:
         return
     state = load_state()
     if old in state["labels"] and new not in state["labels"]:
         state["labels"][new] = state["labels"].pop(old)
-        save_state(state)
+    _profiles_rename(state, old, new)
+    save_state(state)
+
+
+def _profiles_rename(state: dict, old: str, new: str | None) -> None:
+    """Mod in allen Profil-Listen umbenennen (new=None: entfernen). Siehe paramod_profiles."""
+    lst = (state.get("profiles") or {}).get("list") or {}
+    for meta in lst.values():
+        en = meta.get("enabled") if isinstance(meta, dict) else None
+        if isinstance(en, list) and old in en:
+            en.remove(old)
+            if new and new not in en:
+                en.append(new)
+                en.sort()
 
 
 def shown_name(m: dict) -> str:
@@ -992,6 +1007,21 @@ def main(argv=None) -> None:
     bi = bsub.add_parser("import")
     bi.add_argument("source")
     bi.add_argument("--overwrite", action="store_true", help=t("vorhandene Mods überschreiben"))
+    pp = sub.add_parser("profile", help=t("Profile: mehrere Mod-Sets anlegen und umschalten"))
+    psub = pp.add_subparsers(dest="pcmd", required=True)
+    psub.add_parser("list", help=t("Profile anzeigen"))
+    pc = psub.add_parser("create", help=t("Neues Profil (leer, alle Mods aus)"))
+    pc.add_argument("name")
+    pc.add_argument("--copy", action="store_true", help=t("Mod-Set des aktiven Profils übernehmen"))
+    pc.add_argument("--switch", action="store_true", help=t("gleich zum neuen Profil wechseln"))
+    psub.add_parser("switch", help=t("Zu einem Profil wechseln")).add_argument("profile")
+    prn = psub.add_parser("rename", help=t("Profil umbenennen"))
+    prn.add_argument("profile")
+    prn.add_argument("name")
+    pdu = psub.add_parser("duplicate", help=t("Profil kopieren"))
+    pdu.add_argument("profile")
+    pdu.add_argument("name", nargs="?")
+    psub.add_parser("delete", help=t("Profil löschen (Mods bleiben)")).add_argument("profile")
     sub.add_parser("nxm", help=t("nxm://-Link von Nexus verarbeiten (ruft der Browser auf)")
                    ).add_argument("url")
 
@@ -1108,6 +1138,8 @@ def _run(args, md, gd) -> None:
         print("\n" + t("Nicht erkennbar:"))
         for b in paramod_check.BLIND_SPOTS:
             print("  - " + t(b))
+    elif args.cmd == "profile":
+        _run_profile(args, md, gd)
     elif args.cmd == "backup":
         import paramod_backup as bk
         if args.bcmd == "export":
@@ -1116,6 +1148,8 @@ def _run(args, md, gd) -> None:
         else:
             res = bk.import_backup(args.source, overwrite=args.overwrite, mods_dir=md, game_dir=gd)
             print(t("Eingespielt: {n} Mods.", n=len(res["restored"])))
+            if res.get("profiles"):
+                print(t("{n} Profil(e) dazu.", n=res["profiles"]))
             for n, why in res["skipped"]:
                 print(t("  übersprungen: {n} ({why})", n=n, why=why))
     elif args.cmd == "reset":
@@ -1242,6 +1276,54 @@ def _run(args, md, gd) -> None:
         elif args.lcmd == "uninstall":
             uninstall_loader(args.key, gd)
             print(t("{x0} entfernt (Plugins und Configs bleiben liegen).", x0=LOADERS[args.key]['title']))
+
+
+def _run_profile(args, md, gd) -> None:
+    import paramod_profiles as pr
+
+    def find(ref: str) -> str:
+        profs = pr.list_profiles(md, gd)
+        for p in profs:
+            if ref == p["id"] or ref.casefold() == p["name"].casefold():
+                return p["id"]
+        raise ParamodError(t("Profil „{name}“ kenne ich nicht.", name=ref))
+
+    def report(res: dict | None) -> None:
+        if not res:
+            return
+        print()
+        print(t("{on} Mod(s) aktiviert, {off} deaktiviert.", on=res["enabled"], off=res["disabled"]))
+        for n, e in res["errors"]:
+            print(f"  ! {n}: {e}")
+
+    if args.pcmd == "list":
+        for p in pr.list_profiles(md, gd):
+            mark = "*" if p["active"] else " "
+            print(f"{mark} {p['name']}  " + t("({n} von {total} Mods an)", n=p["count"], total=p["total"]))
+        print(t("Workshop-Mods und BepInEx gelten für alle Profile."))
+    elif args.pcmd == "create":
+        pid = pr.create(args.name, copy_from=pr.active_id() if args.copy else None, mods_dir=md, game_dir=gd)
+        print(t("Profil „{name}“ angelegt.", name=args.name))
+        if args.switch:
+            report(pr.switch(pid, md, gd, progress=_cli_progress))
+            print(t("Aktiv: {name}", name=args.name))
+    elif args.pcmd == "switch":
+        pid = find(args.profile)
+        res = pr.switch(pid, md, gd, progress=_cli_progress)
+        if res.get("same"):
+            print(t("Ist schon aktiv."))
+        else:
+            report(res)
+            print(t("Aktiv: {name}", name=next(p["name"] for p in pr.list_profiles(md, gd) if p["id"] == pid)))
+    elif args.pcmd == "rename":
+        print(t("Heißt jetzt „{x}“.", x=pr.rename(find(args.profile), args.name)))
+    elif args.pcmd == "duplicate":
+        pid = pr.duplicate(find(args.profile), args.name, md, gd)
+        print(t("Profil „{name}“ angelegt.", name=next(p["name"] for p in pr.list_profiles(md, gd)
+                                                      if p["id"] == pid)))
+    elif args.pcmd == "delete":
+        report(pr.delete(find(args.profile), md, gd, progress=_cli_progress))
+        print(t("Profil gelöscht. Die Mods sind noch da."))
 
 
 def _run_nexus(args) -> None:
