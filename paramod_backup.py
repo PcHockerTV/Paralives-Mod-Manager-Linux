@@ -23,7 +23,11 @@ import zipfile
 from pathlib import Path
 
 import paramod as pm
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
+
+_log = plog.get("backup")
 
 MANIFEST = "paramod-backup.json"
 FORMAT = 1
@@ -70,6 +74,7 @@ def _tree(p: Path, prefix: str) -> list[tuple[Path, str]]:
     return out
 
 
+@traced("Backup exportieren", "target")
 def export_backup(target: str | Path, mods_dir: Path | None = None, game_dir: Path | None = None,
                   progress=None) -> dict:
     """Alle Mods (an und aus) nach target (.zip) sichern. Gibt {"mods": n, "files": n, "bytes": n} zurück."""
@@ -154,6 +159,7 @@ def _copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+@traced("Backup einspielen", "source", "overwrite")
 def import_backup(source: str | Path, overwrite: bool = False, mods_dir: Path | None = None,
                   game_dir: Path | None = None, auto_deps: bool = True, progress=None) -> dict:
     """Backup einspielen. Vorhandene Mods bleiben, außer overwrite=True.
@@ -175,6 +181,7 @@ def import_backup(source: str | Path, overwrite: bool = False, mods_dir: Path | 
                 try:
                     pm.install_loader("bepinex", gd, progress)
                 except Exception as e:  # noqa: BLE001 – offline? Dann eben später im Loader-Tab
+                    plog.log_error(e, "BepInEx beim Backup-Einspielen", _log)
                     skipped.append(("BepInEx", t("nicht installiert ({e}), Script-Mods brauchen es", e=e)))
 
         for i, e in enumerate(entries):

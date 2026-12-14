@@ -59,3 +59,15 @@ paramod curseforge update <Name>      # Update holen
 paramod workshop list                 # Workshop-Abos mit Titel
 paramod workshop unsubscribe <ID>     # Workshop-Seite im Steam-Client öffnen, dort kündigen
 ```
+
+## Log & Fehlersuche
+```bash
+paramod log                           # Pfad und die letzten 40 Zeilen der Logdatei
+paramod log -n 200                    # mehr Zeilen
+paramod log --report                  # Bericht für ein GitHub-Issue (Keys und Home-Pfad geschwärzt)
+paramod log --open                    # Logdatei im Standard-Editor öffnen
+PARAMOD_DEBUG=1 paramod nexus check   # zusätzlich jede API-Anfrage mitschreiben und auf stderr zeigen
+```
+Die Logdatei liegt in `~/.local/state/paramod/paramod.log` (bzw. `$XDG_STATE_HOME/paramod`), rotiert bei
+1 MB und hebt drei alte Dateien auf. Harte Abstürze (z. B. ein Segfault in Qt) landen in `crash.log` daneben.
+Das frühere `~/.local/share/paramod/nxm.log` zieht beim ersten Start als `nxm-alt.log` dorthin um.

@@ -32,7 +32,11 @@ from datetime import datetime
 from pathlib import Path
 
 import paramod as pm
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
+
+_log = plog.get("nexus")
 
 GAME_DOMAIN = "paralives"
 API = "https://api.nexusmods.com/v1"
@@ -71,11 +75,14 @@ class NexusNotFound(NexusError):
 def get_key() -> str | None:
     env = os.environ.get("PARAMOD_NEXUS_KEY")
     if env:
+        plog.add_secret(env)
         return env.strip()
     try:
-        return json.loads(KEY_FILE.read_text()).get("apikey") or None
+        key = json.loads(KEY_FILE.read_text()).get("apikey") or None
     except (OSError, ValueError):
         return None
+    plog.add_secret(key)  # bevor er irgendwo in einer Fehlermeldung landen kann
+    return key
 
 
 def _key_meta() -> dict:
@@ -89,7 +96,9 @@ def set_key(key: str | None, user: dict | None = None) -> None:
     """Key speichern (nur für dich lesbar) oder mit None/"" löschen."""
     if not key:
         KEY_FILE.unlink(missing_ok=True)
+        _log.info("Nexus-API-Key gelöscht")
         return
+    plog.add_secret(key)
     pm.STATE_DIR.mkdir(parents=True, exist_ok=True)
     data = {"apikey": key.strip()}
     if user:
@@ -99,6 +108,7 @@ def set_key(key: str | None, user: dict | None = None) -> None:
     with os.fdopen(fd, "w") as fh:
         json.dump(data, fh)
     os.chmod(KEY_FILE, 0o600)  # falls die Datei vorher lockerer war
+    _log.info("Nexus-API-Key gespeichert (Premium: %s)", bool(user and user.get("is_premium")))
 
 
 def is_premium() -> bool:
@@ -135,6 +145,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
     if time.time() < _blocked_until:
         raise NexusError(t("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit."))
     key = key or get_key()
+    plog.add_secret(key)
     if not key:
         raise NexusError(t("Kein Nexus-API-Key. In paramod unter „Einstellungen“ eintragen (kostenlos, ohne Premium): {KEY_PAGE}", KEY_PAGE=KEY_PAGE))
     url = f"{API}/{path.lstrip('/')}"
@@ -143,6 +154,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
     req = urllib.request.Request(url, headers={
         "apikey": key, "Accept": "application/json", "User-Agent": pm.USER_AGENT,
         "Application-Name": "paramod", "Application-Version": pm.__version__})
+    _log.debug("GET %s", url)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             _note_limits(r.headers)
@@ -153,6 +165,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
             msg = json.loads(e.read().decode(errors="ignore")).get("message", "")
         except Exception:  # noqa: BLE001
             pass
+        _log.warning("Nexus-API %s → HTTP %s %s (Kontingent: %s)", url, e.code, msg or e.reason, rate_limits or "?")
         if e.code == 401:
             raise NexusError(t("Nexus sagt: API-Key ungültig. Neu kopieren, Leerzeichen sind keine Deko.")) from e
         if e.code == 403:
@@ -164,6 +177,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
             raise NexusError(t("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit.")) from e
         raise NexusError(t("Nexus-API-Fehler {code}: {x0}", code=e.code, x0=msg or e.reason)) from e
     except urllib.error.URLError as e:
+        _log.warning("Nexus-API %s nicht erreichbar: %s", url, e.reason)
         raise NexusError(t("Nexus nicht erreichbar: {reason}", reason=e.reason)) from e
 
 
@@ -222,6 +236,7 @@ def parse_nxm(url: str) -> dict:
     q = urllib.parse.parse_qs(m["q"] or "")
     one = lambda k: (q.get(k) or [None])[0]  # noqa: E731
     expires = one("expires")
+    plog.add_secret(one("key"))
     if expires and expires.isdigit() and int(expires) < time.time():
         raise NexusError(t("Der nxm-Link ist abgelaufen. Auf Nexus nochmal „Vortex“ klicken."))
     return {"mod_id": int(m["mod"]), "file_id": int(m["file"]), "key": one("key"),
@@ -298,6 +313,7 @@ class _Lock:
 
 # --------------------------------------------------------------------------- Installieren
 
+@traced("Nexus-Datei installieren", "mod_id", "file_id")
 def install_file(mod_id: int, file_id: int, nxm_key: str | None = None, expires: str | None = None,
                  progress=None) -> str:
     """Eine Nexus-Datei laden und installieren. Ersetzt die Vorgängerversion derselben Mod,
@@ -352,6 +368,7 @@ def handle_nxm(url: str, progress=None) -> str:
         return install_file(link["mod_id"], link["file_id"], link["key"], link["expires"], progress)
 
 
+@traced("Mit Nexus verknüpfen", "name", "ref")
 def link_mod(name: str, ref: str) -> dict:
     """Bestehende Mod von Hand mit einer Nexus-Mod verknüpfen. Datei/Version unbekannt,
     deshalb meldet die erste Prüfung im Zweifel „Update verfügbar“ – lieber einmal zu oft."""
@@ -364,6 +381,7 @@ def link_mod(name: str, ref: str) -> dict:
     return info
 
 
+@traced("Per MD5 bei Nexus erkennen", "name")
 def identify(name: str) -> dict | None:
     """Mod anhand ihrer Original-Zip (MD5) bei Nexus erkennen und verknüpfen."""
     meta = pm.load_state()["mods"].get(name) or {}
@@ -384,6 +402,7 @@ def identify(name: str) -> dict | None:
 
 # --------------------------------------------------------------------------- Updates
 
+@traced("Nexus-Updates prüfen", "force_all")
 def check_updates(force_all: bool = False, progress=None) -> list[dict]:
     """Prüft alle verknüpften Mods. Spart Anfragen: erst updated.json (1 Anfrage für das ganze Spiel),
     dann files.json nur für Mods, die sich seit der letzten Prüfung geändert haben.
@@ -430,6 +449,7 @@ def check_updates(force_all: bool = False, progress=None) -> list[dict]:
     return results
 
 
+@traced("Nexus-Update holen", "name")
 def update_mod(name: str, progress=None) -> str | None:
     """Update holen. Premium: direkt. Ohne Premium: gibt die URL der Dateiseite zurück, dort
     „Vortex“ klicken, den Rest erledigt der nxm-Handler."""
@@ -472,6 +492,7 @@ def nxm_handler() -> str | None:
     return out or None
 
 
+@traced("nxm://-Handler eintragen")
 def register_nxm_handler() -> Path:
     """paramod als Öffner für nxm://-Links eintragen (nur für deinen Nutzer, kein root).
     Überschreibt einen anderen nxm-Handler (z. B. Vortex/MO2 unter Wine) – deshalb nur auf Wunsch."""
@@ -494,13 +515,10 @@ def register_nxm_handler() -> Path:
 
 
 def log(title: str, body: str, error: bool = False) -> None:
-    """Eine Zeile nach ~/.local/share/paramod/nxm.log – egal ob GUI oder Browser-Handler."""
-    try:
-        pm.STATE_DIR.mkdir(parents=True, exist_ok=True)
-        with open(pm.STATE_DIR / "nxm.log", "a") as fh:
-            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {'FEHLER ' if error else ''}{title}: {body}\n")
-    except OSError:
-        pass
+    """Eine Zeile ins gemeinsame Log (paramod_log) – egal ob GUI oder Browser-Handler.
+    Bis 0.11 war das ein eigenes nxm.log, das liegt jetzt als nxm-alt.log neben dem neuen Log."""
+    plog.setup("nxm", pm.__version__)  # vom Browser gestartet ist evtl. noch nichts eingerichtet
+    (_log.error if error else _log.info)("%s: %s", title, body)
 
 
 def notify(title: str, body: str, error: bool = False) -> None:

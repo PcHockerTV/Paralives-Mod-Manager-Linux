@@ -27,7 +27,11 @@ import urllib.parse
 import urllib.request
 
 import paramod as pm
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
+
+_log = plog.get("curseforge")
 
 API = "https://api.curseforge.com"
 GAME_SLUG = "paralives"
@@ -58,11 +62,14 @@ class NotDistributable(CurseForgeError):
 def get_key() -> str | None:
     env = os.environ.get("PARAMOD_CURSEFORGE_KEY")
     if env:
+        plog.add_secret(env)
         return env.strip()
     try:
-        return json.loads(KEY_FILE.read_text()).get("apikey") or None
+        key = json.loads(KEY_FILE.read_text()).get("apikey") or None
     except (OSError, ValueError):
         return None
+    plog.add_secret(key)
+    return key
 
 
 def _meta() -> dict:
@@ -75,7 +82,9 @@ def _meta() -> dict:
 def set_key(key: str | None, game_id: int | None = None) -> None:
     if not key:
         KEY_FILE.unlink(missing_ok=True)
+        _log.info("CurseForge-API-Key gelöscht")
         return
+    plog.add_secret(key)
     pm.STATE_DIR.mkdir(parents=True, exist_ok=True)
     data = {"apikey": key.strip(), "checked_at": int(time.time())}
     if game_id:
@@ -84,6 +93,7 @@ def set_key(key: str | None, game_id: int | None = None) -> None:
     with os.fdopen(fd, "w") as fh:
         json.dump(data, fh)
     os.chmod(KEY_FILE, 0o600)
+    _log.info("CurseForge-API-Key gespeichert")
 
 
 def available() -> bool:
@@ -94,6 +104,7 @@ def available() -> bool:
 
 def _api(path: str, params: dict | None = None, body: dict | None = None, key: str | None = None):
     key = key or get_key()
+    plog.add_secret(key)
     if not key:
         raise CurseForgeError(t("Kein CurseForge-API-Key. Sobald er da ist: Einstellungen → CurseForge."))
     url = f"{API}/{path.lstrip('/')}"
@@ -105,10 +116,12 @@ def _api(path: str, params: dict | None = None, body: dict | None = None, key: s
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers)
+    _log.debug("%s %s", "POST" if data else "GET", url)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
+        _log.warning("CurseForge-API %s → HTTP %s %s", url, e.code, e.reason)
         if e.code in (401, 403):
             raise CurseForgeError(t("CurseForge lehnt den API-Key ab. Neu kopieren oder Antrag noch nicht durch.")) from e
         if e.code == 404:
@@ -117,6 +130,7 @@ def _api(path: str, params: dict | None = None, body: dict | None = None, key: s
             raise CurseForgeError(t("CurseForge-Rate-Limit erreicht. Kurz durchatmen, dann nochmal.")) from e
         raise CurseForgeError(t("CurseForge-API-Fehler {code}: {reason}", code=e.code, reason=e.reason)) from e
     except urllib.error.URLError as e:
+        _log.warning("CurseForge-API %s nicht erreichbar: %s", url, e.reason)
         raise CurseForgeError(t("CurseForge nicht erreichbar: {reason}", reason=e.reason)) from e
 
 
@@ -227,6 +241,7 @@ def installed() -> dict[str, dict]:
     return {n: m["curseforge"] for n, m in pm.load_state()["mods"].items() if m.get("curseforge")}
 
 
+@traced("CurseForge-Mod installieren", "mod_id", "file_id")
 def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
     """Neueste (oder angegebene) Datei einer CurseForge-Mod laden und installieren.
     Ersetzt eine ältere Version derselben Mod. Wirft NotDistributable, wenn der Autor
@@ -271,6 +286,7 @@ def install(mod_id: int, file_id: int | None = None, progress=None) -> str:
     return name
 
 
+@traced("CurseForge-Updates prüfen")
 def check_updates() -> list[dict]:
     """Alle CurseForge-Mods mit EINER Anfrage prüfen. Merkt sich die neueste Datei in state.json."""
     have = installed()

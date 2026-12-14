@@ -20,6 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
+import paramod_log as plog  # noqa: E402
+
+_log = plog.get("gui-tk")
 
 # Farben: dunkel, ruhig, ein Akzent. Mehr Design passt nicht in die Standardbibliothek.
 BG = "#16181d"
@@ -197,6 +200,7 @@ class App(tk.Tk):
         try:
             mods = pm.list_mods()
         except Exception as e:  # noqa: BLE001
+            plog.log_error(e, "Mods lesen", _log)
             mods = []
             self.status.set(t("Konnte Mods nicht lesen: {e}", e=e))
         self.tree.delete(*self.tree.get_children())
@@ -677,6 +681,7 @@ class App(tk.Tk):
             try:
                 self._jobs.put(("ok", fn(), done))
             except Exception as e:  # noqa: BLE001
+                plog.log_error(e, "Job", _log)
                 self._jobs.put(("err", e, on_error))
         threading.Thread(target=worker, daemon=True).start()
 
@@ -709,10 +714,21 @@ class App(tk.Tk):
         self.after(100, self._poll)
 
 
+def _tk_callback_error(exc_type, exc, tb) -> None:
+    """Fehler in Tk-Callbacks: Tk druckt sie sonst nur auf stderr, das beim Start per .desktop keiner sieht."""
+    _log.critical("Unbehandelter Fehler in Tk-Callback", exc_info=(exc_type, exc, tb))
+    messagebox.showerror(t("Hat nicht geklappt"), f"{exc_type.__name__}: {exc}\n\n" + t(
+        "Das sieht nach einem Bug aus. Details im Log: {path}\nFür einen Bug-Report: paramod log --report",
+        path=plog.LOG_FILE))
+
+
 def main() -> None:
+    plog.setup("gui-tk", pm.__version__)
     try:
         app = App()
+        app.report_callback_exception = _tk_callback_error
     except tk.TclError as e:
+        plog.log_error(e, "Tk-Start", _log)
         sys.exit(t("GUI konnte nicht starten ({e}). Läuft eine grafische Sitzung?", e=e))
     app.mainloop()
 

@@ -22,7 +22,11 @@ import shutil
 from pathlib import Path
 
 import paramod as pm
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
+
+_log = plog.get("reset")
 
 GROUPS = ("mods", "scripts", "cache")
 
@@ -185,6 +189,7 @@ def _allowed_roots(mods_dir: Path | None, game_dir: Path | None) -> list[Path]:
     return [r.resolve() for r in roots]
 
 
+@traced("Alles zurücksetzen")
 def execute(items: list[dict], mods_dir: Path | None = None, game_dir: Path | None = None,
             progress=None) -> dict:
     """Die Liste aus plan() löschen und paramods Buchführung (state.json) passend leeren.
