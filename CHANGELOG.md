@@ -1,153 +1,155 @@
-# Versionsverlauf
+# Changelog
 
-Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
+[![English](https://img.shields.io/badge/lang-English-blue)](CHANGELOG.md) [![Deutsch](https://img.shields.io/badge/Sprache-Deutsch-lightgrey)](CHANGELOG.de.md)
+
+All notable changes to `paramod`. Newest first. Dates in YYYY-MM-DD format.
 
 ## 0.12.0 (2026-12-14)
-Damit Bug-Reports mehr hergeben als „geht nicht“.
-- **Logdatei:** `~/.local/state/paramod/paramod.log` (XDG-State), rotiert bei 1 MB, drei alte bleiben. Nur für
-  dich lesbar (0600). Protokolliert Start (Version, Python, Distro), Downloads, Installieren, An/Aus, Löschen,
-  Loader, Profile, Backups, Reset sowie Fehler der Nexus-, CurseForge- und Steam-Anfragen.
-- **Tracebacks:** Unbehandelte Fehler im Hauptthread, in Threads, in Qt-Slots und Tk-Callbacks landen samt
-  Traceback im Log, statt in einem stderr, das beim Start über das Menü niemand sieht. Qt-Warnungen auch.
-  Segfaults schreibt `faulthandler` nach `crash.log`. Erwartbare Fehler (kein Netz, falscher Key) bekommen nur
-  eine Zeile mit Fundstelle, damit das Log nicht in Tracebacks ertrinkt (`PARAMOD_DEBUG=1` zeigt alles).
-- **Echte Bugs** zeigen in der Oberfläche einen eigenen Dialog mit Log-Pfad und den Knöpfen
-  „Fehlerbericht kopieren“ und „Fehler melden“.
-- **Einstellungen → Fehlersuche:** Log öffnen, Log-Ordner öffnen, Fehlerbericht kopieren, Fehler melden
-  (kopiert den Bericht und öffnet ein neues GitHub-Issue).
-- **CLI:** `paramod log` (`-n`, `--report`, `--open`, `--path`), `paramod where` zeigt die Logdatei.
-  Bei einem echten Bug sagt die CLI, wo das Log liegt.
-- **Keine Secrets im Log:** Nexus- und CurseForge-Keys, nxm-Schlüssel, Query-Parameter von Links (signierte
-  CDN-Links), alles nach `apikey`/`token`/`Authorization` und der Home-Pfad werden geschwärzt. Befehle werden
-  ohne Argumente geloggt (`paramod nexus key <KEY>` landet nicht im Log).
-- Das alte `nxm.log` geht im neuen Log auf und wird einmalig als `nxm-alt.log` daneben gelegt.
-- Neues Modul `paramod_log.py` (nur stdlib).
+So that bug reports say more than "doesn't work".
+- **Log file:** `~/.local/state/paramod/paramod.log` (XDG state), rotates at 1 MB, three old ones are kept. Readable
+  only by you (0600). Logs startup (version, Python, distro), downloads, installs, enable/disable, deletions,
+  loader, profiles, backups, reset, as well as errors from Nexus, CurseForge and Steam requests.
+- **Tracebacks:** Unhandled errors in the main thread, in threads, in Qt slots and Tk callbacks end up in the log
+  with their traceback, instead of in a stderr nobody sees when launching from the menu. Qt warnings too.
+  Segfaults are written to `crash.log` by `faulthandler`. Expected errors (no network, wrong key) only get
+  one line with the location, so the log doesn't drown in tracebacks (`PARAMOD_DEBUG=1` shows everything).
+- **Real bugs** show their own dialog in the GUI with the log path and the buttons
+  "Copy bug report" and "Report bug".
+- **Settings → Troubleshooting:** open log, open log folder, copy bug report, report bug
+  (copies the report and opens a new GitHub issue).
+- **CLI:** `paramod log` (`-n`, `--report`, `--open`, `--path`), `paramod where` shows the log file.
+  On a real bug, the CLI says where the log is.
+- **No secrets in the log:** Nexus and CurseForge keys, nxm keys, query parameters of links (signed
+  CDN links), everything after `apikey`/`token`/`Authorization` and the home path are redacted. Commands are
+  logged without arguments (`paramod nexus key <KEY>` doesn't end up in the log).
+- The old `nxm.log` is merged into the new log and moved aside once as `nxm-alt.log`.
+- New module `paramod_log.py` (stdlib only).
 
 ## 0.11.1 (2026-12-14)
-Nexus-Anfragen noch sparsamer, bevor paramod öffentlich vorgestellt wird.
-- Update-Prüfung merkt sich laut `updated.json` unveränderte Mods als geprüft. Vorher rutschten sie nach
-  einem Monat aus dem Fenster, und jede Prüfung fragte wieder `files.json` für jede einzelne Mod ab.
-- `updated.json` mit dem kleinsten passenden Zeitraum (`1d`, `1w`, `1m`) statt immer einem Monat.
-- Nach einem 429 (oder wenn Tages- und Stundenkontingent auf 0 stehen) fragt paramod bis zum Reset
-  (`Retry-After` bzw. `X-RL-Hourly-Reset`) gar nicht mehr, statt weiter gegen die Wand zu laufen.
-- Geprüft: Alle Nexus-Anfragen (v1 und GraphQL v2) schicken `Application-Name`, `Application-Version`
-  und einen User-Agent mit Version und Repo-Link.
+Even fewer Nexus requests, before paramod is presented publicly.
+- The update check remembers mods that are unchanged according to `updated.json` as checked. Previously they
+  slipped out of the window after a month, and every check queried `files.json` again for every single mod.
+- `updated.json` with the smallest matching period (`1d`, `1w`, `1m`) instead of always one month.
+- After a 429 (or when the daily and hourly quota are both at 0), paramod stops asking entirely until the reset
+  (`Retry-After` or `X-RL-Hourly-Reset`), instead of running into the wall again and again.
+- Verified: all Nexus requests (v1 and GraphQL v2) send `Application-Name`, `Application-Version`
+  and a user agent with version and repo link.
 
 ## 0.11.0 (2026-12-14)
-Für alle, die mehr als ein Mod-Set haben. Oder neue Mods erst mal in Quarantäne testen wollen.
-- **Profile:** Hauptprofil plus beliebig viele eigene. Umschalter oben rechts, „⋯“ daneben zum Anlegen
-  (leer oder als Kopie des aktiven), Duplizieren, Umbenennen und Löschen. Hauptprofil bleibt immer.
-- **Ohne Datenverlust:** Jede Mod liegt nur einmal auf der Platte, ein Profil merkt sich nur, was an ist.
-  Wechseln = deaktivieren bzw. aktivieren wie gewohnt (Parkplatz), auch für Script- und Framework-Mods.
-  Updates gelten für alle Profile, ein neuer Ordnername nach einem Update wird in allen Profilen nachgezogen.
-- Neue Mods sind nur im aktiven Profil an. Workshop-Mods und BepInEx gelten für alle Profile.
-- Wechsel wird verweigert, solange Paralives läuft. Löschen einer Mod sagt dazu, dass es alle Profile trifft.
-- Profile wandern mit ins **Backup** (Einspielen ergänzt nur fehlende).
+For everyone with more than one mod set. Or who wants to quarantine new mods for testing first.
+- **Profiles:** a main profile plus as many custom ones as you like. Switcher in the top right, "⋯" next to it to create
+  (empty or as a copy of the active one), duplicate, rename and delete. The main profile always stays.
+- **No data loss:** Each mod exists only once on disk, a profile just remembers which ones are on.
+  Switching = disabling or enabling as usual (parking spot), also for script and framework mods.
+  Updates apply to all profiles, a new folder name after an update is carried over into all profiles.
+- New mods are only enabled in the active profile. Workshop mods and BepInEx apply to all profiles.
+- Switching is refused while Paralives is running. Deleting a mod points out that it affects all profiles.
+- Profiles are included in the **backup** (restoring only adds missing ones).
 - CLI: `paramod profile list|create|switch|rename|duplicate|delete`.
-- Neues Modul `paramod_profiles.py`.
+- New module `paramod_profiles.py`.
 
 ## 0.10.0 (2026-12-13)
-Für Konflikte, die man kennt und mit denen man leben kann.
-- **Konflikte ignorieren:** Jede Karte im Konflikte-Reiter hat einen Knopf „Ignorieren“. Das Problem
-  verschwindet aus der Liste, zählt nicht mehr im Reiter und die Mod verliert ihr „!“.
-- **„Ignorierte anzeigen“** (erscheint, sobald etwas ignoriert ist) zeigt sie gestrichelt wieder an, mit
-  „Nicht mehr ignorieren“ zum Zurückholen.
-- **Kommt wieder, wenn's sich ändert:** Gemerkt wird ein Fingerabdruck aus Art des Problems, betroffener
-  Datei/Kennung und Inhalt der beteiligten Mods (Dateinamen, Größen, Version). Mod-Update, eine andere
-  doppelte DLL, eine neue Update-Version oder neue Fehler im BepInEx-Log = neuer Abdruck = wieder sichtbar.
-- Gespeichert in `~/.local/share/paramod/state.json` (`ignored_problems`), wandert mit ins **Backup** und wird
-  beim Einspielen übernommen. Einträge, deren Mods es nicht mehr gibt, räumt paramod selbst weg.
-- CLI: `paramod check` lässt ignorierte weg und sagt, wie viele, `--all` zeigt sie mit `[IGN]`,
-  `--unignore-all` holt alle zurück.
+For conflicts you know about and can live with.
+- **Ignore conflicts:** Every card in the Conflicts tab has an "Ignore" button. The problem
+  disappears from the list, no longer counts in the tab and the mod loses its "!".
+- **"Show ignored"** (appears as soon as something is ignored) shows them again with a dashed outline, with
+  "Stop ignoring" to bring them back.
+- **Comes back when things change:** What's remembered is a fingerprint made of the kind of problem, the affected
+  file/identifier and the contents of the mods involved (file names, sizes, version). A mod update, a different
+  duplicate DLL, a new update version or new errors in the BepInEx log = new fingerprint = visible again.
+- Stored in `~/.local/share/paramod/state.json` (`ignored_problems`), included in the **backup** and
+  applied on restore. paramod cleans up entries whose mods no longer exist on its own.
+- CLI: `paramod check` leaves out ignored ones and says how many, `--all` shows them with `[IGN]`,
+  `--unignore-all` brings them all back.
 
 ## 0.9.0 (2026-12-13)
-- **Drag & Drop:** Zips, `.paralives`-Dateien, `.dll`s und Mod-Ordner aufs Fenster ziehen = installieren,
-  genau wie „＋ Mod installieren“ (Warteschlange, Überschreiben-Nachfrage). Mehrere auf einmal gehen.
-  Was paramod nicht kann (Rar, 7z …), steht als Fehler unter „Downloads“.
-- **Mod-Details im Stöbern:** Doppelklick (oder „Beschreibung und Dateien“) zeigt die volle Beschreibung
-  (Nexus-BBCode und CurseForge-HTML werden zu lesbarem Text mit Überschriften, Listen, Links und Bildern;
-  Skripte, iframes und Nicht-http-Links fliegen raus) und die Dateiliste mit Art, Version, Größe und Datum.
-  Gewünschte Datei/Version auswählen und installieren. Ohne Nexus Premium öffnet sich genau diese Datei auf
-  Nexus („Mod Manager Download“), bei CurseForge gilt weiter `allowModDistribution`.
-- Neues Modul `paramod_details.py` (Nexus GraphQL `legacyModsByDomain` + `modFiles`, mit Key Rückfall auf v1).
+- **Drag & drop:** dragging zips, `.paralives` files, `.dll`s and mod folders onto the window = install,
+  just like "＋ Install mod" (queue, overwrite prompt). Several at once work.
+  What paramod can't handle (rar, 7z …) shows up as an error under "Downloads".
+- **Mod details in Browse:** Double-click (or "Description and files") shows the full description
+  (Nexus BBCode and CurseForge HTML are turned into readable text with headings, lists, links and images;
+  scripts, iframes and non-http links are thrown out) and the file list with type, version, size and date.
+  Pick the file/version you want and install it. Without Nexus Premium, exactly that file opens on
+  Nexus ("Mod Manager Download"), for CurseForge `allowModDistribution` still applies.
+- New module `paramod_details.py` (Nexus GraphQL `legacyModsByDomain` + `modFiles`, with key fallback to v1).
 
 ## 0.8.1 (2026-12-13)
-- Anzeigename **ParaMod** (Fenster, Kopf, Startmenü). Befehl, Paket und Ordner heißen weiter `paramod`.
-- Tab-Leiste sitzt jetzt exakt in der Mitte, „Paralives Mod Manager · Version“ steht unten rechts.
+- Display name **ParaMod** (window, header, start menu). Command, package and folder are still called `paramod`.
+- The tab bar now sits exactly in the middle, "Paralives Mod Manager · version" is in the bottom right.
 
 ## 0.8.0 (2026-12-13)
-Einheitlicher Glas-Look und ein großer roter Knopf für Tage, an denen nichts mehr geht.
-- **Alles zurücksetzen** unter Einstellungen: löscht auf Wunsch alle Mods (auch deaktivierte), alle
-  Script-Mods samt BepInEx-Ordner, Doorstop-Dateien und Configuration Manager sowie Caches (Unity-Cache
-  im Proton-Prefix, Cache-Ordner neben den Mods, Steams Shader-Cache, paramods Downloads und
-  Vorschaubilder). Vorher steht jede Datei in einer Liste, ein Backup der Mods wird angeboten, und
-  gelöscht wird erst nach Eintippen von „LÖSCHEN“. Spielstände/Optionen/Premades, Workshop-Abos, das
-  Spiel selbst, API-Keys und Einstellungen bleiben immer. Läuft Paralives noch, passiert gar nichts.
-  Auch per `paramod reset` (zeigt nur an) bzw. `paramod reset --yes [--backup datei.zip] [--only …]`.
-- **„＋ Mod installieren“** sitzt jetzt in der Mods-Werkzeugleiste und sieht aus wie der Rest. Neu: `Strg+O`.
-- **Primär-Knöpfe** (Speichern, Prüfen & speichern, Installieren, Suchen, Über Nexus laden …) sind jetzt
-  milchiges Glas mit leichtem Blaustich statt knallblauer Pillen. Gefährliche Knöpfe sind rot getöntes Glas.
-- **Kein Schattenrand mehr** an den unteren runden Ecken der Glasflächen: der Schlagschatten wurde vom
-  Layout abgeschnitten und sah schmutzig aus, er ist weg.
+A unified glass look and a big red button for days when nothing works anymore.
+- **Reset everything** in Settings: on request deletes all mods (including disabled ones), all
+  script mods including the BepInEx folder, Doorstop files and Configuration Manager, as well as caches (Unity cache
+  in the Proton prefix, cache folder next to the mods, Steam's shader cache, paramod's downloads and
+  preview images). Every file is listed beforehand, a backup of the mods is offered, and
+  nothing is deleted until you type "LÖSCHEN" (or "DELETE" in English). Saves/options/premades, Workshop subscriptions, the
+  game itself, API keys and settings always stay. If Paralives is still running, nothing happens at all.
+  Also via `paramod reset` (only shows) or `paramod reset --yes [--backup file.zip] [--only …]`.
+- **"＋ Install mod"** now sits in the Mods toolbar and looks like everything else. New: `Ctrl+O`.
+- **Primary buttons** (Save, Check & save, Install, Search, Get via Nexus …) are now
+  milky glass with a slight blue tint instead of garish blue pills. Dangerous buttons are red-tinted glass.
+- **No more shadow edge** on the bottom rounded corners of the glass panels: the drop shadow was clipped by the
+  layout and looked dirty, it's gone.
 
 ## 0.7.0 (2026-12-13)
-Der Mods-Tab ist erwachsen geworden (also: etwas weniger chaotisch).
-- **Suche** über Name, eigenen Namen, Nexus-/CurseForge-Titel und Autor. `Strg+F` springt hin.
-- **Liste oder Kacheln** umschaltbar, die Wahl bleibt gespeichert. Jede Mod hat jetzt einen eigenen
-  An/Aus-Schalter und zeigt ihre Größe.
-- **Auswählen:** mehrere Mods anhaken (oder wie gehabt mit Strg/Shift), unten „Alle“, Aktivieren,
-  Deaktivieren, Löschen.
-- **Umbenennen** (F2, Rechtsklick oder Detailbereich): nur der Anzeigename ändert sich. Ordner, Datei und
-  Nexus-/CurseForge-Verknüpfung bleiben, Updates finden die Mod weiter; ein Update unter neuem
-  Ordnernamen nimmt den Namen mit.
-- **Im Ordner anzeigen:** öffnet den Dateimanager mit der Mod markiert (Freedesktop-`ShowItems`, sonst
-  den Elternordner). „Ordner öffnen“ gibt's weiterhin.
-- **Backup:** Export als Zip mit allen Mods (an und aus), eigenen Namen und Quelle (Nexus-/CurseForge-IDs,
-  Version), Import mit Wahl „vorhandene behalten“ oder „überschreiben“. Workshop-Mods und Spielstände
-  bleiben draußen. Auch per `paramod backup export/import`.
-- **Konflikte-Reiter:** doppelte Mods, Script-Mods ohne BepInEx, fehlende Steam-Startoption, leere oder
-  doppelt verschachtelte Ordner, gleiche DLL in mehreren Plugins, Framework-Mods, die sich Dateien
-  überschreiben, verfügbare Updates und Fehler aus dem BepInEx-Log. Darunter steht ehrlich, was paramod
-  nicht erkennen kann. Betroffene Mods tragen ein „!“. Auch per `paramod check`.
+The Mods tab has grown up (meaning: slightly less chaotic).
+- **Search** across name, custom name, Nexus/CurseForge title and author. `Ctrl+F` jumps there.
+- **List or tiles** switchable, the choice is remembered. Every mod now has its own
+  on/off switch and shows its size.
+- **Select:** tick several mods (or, as before, with Ctrl/Shift), at the bottom "All", Enable,
+  Disable, Delete.
+- **Rename** (F2, right-click or details panel): only the display name changes. Folder, file and
+  Nexus/CurseForge link stay, updates still find the mod; an update under a new
+  folder name takes the name along.
+- **Show in folder:** opens the file manager with the mod selected (freedesktop `ShowItems`, otherwise
+  the parent folder). "Open folder" is still there.
+- **Backup:** export as a zip with all mods (enabled and disabled), custom names and source (Nexus/CurseForge IDs,
+  version), import with the choice "keep existing" or "overwrite". Workshop mods and saves
+  stay out. Also via `paramod backup export/import`.
+- **Conflicts tab:** duplicate mods, script mods without BepInEx, missing Steam launch option, empty or
+  double-nested folders, the same DLL in several plugins, framework mods overwriting each other's files,
+  available updates and errors from the BepInEx log. Below that, an honest list of what paramod
+  can't detect. Affected mods carry a "!". Also via `paramod check`.
 
 ## 0.6.1 (2026-12-12)
-- Nach einem Update holt der Start nicht mehr die noch laufende alte Version nach vorn: die alte Oberfläche macht Platz, `install.sh` beendet sie.
+- After an update, launching no longer brings the old version that's still running to the front: the old GUI makes way, `install.sh` closes it.
 
 ## 0.6.0 (2026-12-12)
-- Neuer Tab **Downloads**: was gerade lädt oder installiert wird, was in der Warteschlange steht, was fertig ist und was schiefging. Alle Installationen laufen über diese Warteschlange; Fehler stehen in der Liste statt als Popup.
-- **Englisch**: paramod spricht Deutsch oder Englisch (Oberfläche, Tkinter, Kommandozeile, Fehlermeldungen). Automatisch nach Systemsprache, unbekannt = Englisch, umschaltbar unter Einstellungen → „Sprache / Language“.
-- `paramod search --sort` nimmt `popular/downloads/new/updated/name` (alte deutsche Werte gehen weiter).
+- New **Downloads** tab: what's currently downloading or installing, what's in the queue, what's done and what went wrong. All installs go through this queue; errors show up in the list instead of as a popup.
+- **English**: paramod speaks German or English (Qt GUI, Tkinter, command line, error messages). Automatically based on the system language, unknown = English, switchable under Settings → "Sprache / Language".
+- `paramod search --sort` accepts `popular/downloads/new/updated/name` (the old German values still work).
 
 ## 0.5.3 (2026-12-12)
-- Nexus-Links mit Leerzeichen im Dateinamen laden wieder.
-- Fehler beim `nxm://`-Download landen immer in `~/.local/share/paramod/nxm.log`.
+- Nexus links with spaces in the file name download again.
+- Errors during an `nxm://` download always end up in `~/.local/share/paramod/nxm.log`.
 
 ## 0.5.2 (2026-12-12)
-- `nxm://`-Klicks gehen an eine schon laufende Oberfläche und landen dort in einer Warteschlange.
-- Spielinhalte, die Paralives selbst als `*.mod`-Ordner anlegt (`Local.mod`, `MyOptions.mod` …), werden ausgeblendet.
-- Hinweis, dass der Nexus-Knopf „Vortex“ bzw. „Mod Manager Download“ heißt.
+- `nxm://` clicks go to an already running GUI and end up in a queue there.
+- Game content that Paralives itself creates as `*.mod` folders (`Local.mod`, `MyOptions.mod` …) is hidden.
+- Note that the Nexus button is called "Vortex" or "Mod Manager Download".
 
 ## 0.5.1 (2026-12-12)
-- Entfernen und Deaktivieren erwischen BepInEx-Plugins und -Configs wirklich.
-- Dropdowns und Menüs im Glas-Look.
+- Removing and disabling really catch BepInEx plugins and configs.
+- Dropdowns and menus in the glass look.
 
 ## 0.5.0 (2026-12-12)
-- Neuer Tab **Stöbern**: Mods von Nexus Mods (GraphQL-API v2) und CurseForge direkt in paramod suchen.
-- Echte Nexus-Kategorien für Paralives, Kategorie-Filter repariert.
-- CurseForge-Downloads nur noch von CurseForge-eigenen Hosts, Autorensperre (`allowModDistribution`) wird respektiert.
+- New **Browse** tab: search mods from Nexus Mods (GraphQL API v2) and CurseForge right inside paramod.
+- Real Nexus categories for Paralives, category filter fixed.
+- CurseForge downloads only from CurseForge's own hosts, the author lock (`allowModDistribution`) is respected.
 
 ## 0.4.0 (2026-12-12)
-- Qt-Oberfläche (PySide6) mit Glas-Look und Vorschaubild pro Mod. Tkinter bleibt als Notlösung.
+- Qt GUI (PySide6) with a glass look and a preview image per mod. Tkinter stays as a fallback.
 
 ## 0.3.0 (2026-12-12)
-- Nexus-Mods-Anbindung: API-Key, `nxm://`-Handler, Update-Prüfung, Erkennung per MD5.
-- Steam-Workshop-Abos mit Titel, Abo kündigen über den Steam-Client.
-- KI-Hinweis im README.
+- Nexus Mods integration: API key, `nxm://` handler, update check, detection via MD5.
+- Steam Workshop subscriptions with titles, unsubscribe via the Steam client.
+- AI notice in the README.
 
 ## 0.2.0 (2026-12-12)
-- Grafische Oberfläche (Tkinter), `install.sh` und Menüeintrag.
-- BepInEx 5 und Configuration Manager automatisch von GitHub installieren.
+- Graphical interface (Tkinter), `install.sh` and menu entry.
+- Install BepInEx 5 and the Configuration Manager automatically from GitHub.
 
 ## 0.1.0 (2026-12-12)
-- Erster Prototyp: Pfade finden, Mods installieren, auflisten, an/aus schalten, entfernen.
-- MIT-Lizenz.
+- First prototype: find paths, install, list, enable/disable and remove mods.
+- MIT license.

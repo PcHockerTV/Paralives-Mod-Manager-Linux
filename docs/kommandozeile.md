@@ -1,6 +1,6 @@
 # Kommandozeile
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 ## Mods
 ```bash

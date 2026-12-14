@@ -1,6 +1,6 @@
 # Nexus Mods (ohne Premium)
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 ## Einrichten und installieren
 1. Kostenlosen persönlichen API-Key holen: <https://next.nexusmods.com/settings/api-keys>

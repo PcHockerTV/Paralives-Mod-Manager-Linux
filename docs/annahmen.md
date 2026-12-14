@@ -1,6 +1,6 @@
 # Annahmen & offene Punkte
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 ## Annahmen (bitte prüfen)
 1. Steam-AppID **1118520**, und das Spiel läuft über **Proton** (laut Steam-Deck-Berichten, nicht offiziell).

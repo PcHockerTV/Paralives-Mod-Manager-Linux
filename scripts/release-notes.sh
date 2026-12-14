@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 # Gibt die Release-Notes für eine Version aus (Markdown, DE + EN).
 #   scripts/release-notes.sh 0.9.0
-# Nimmt docs/release-notes/v<version>.md, falls vorhanden, sonst den passenden Abschnitt aus CHANGELOG.md.
+# Nimmt docs/release-notes/v<version>.md, falls vorhanden, sonst den passenden Abschnitt aus
+# CHANGELOG.md (Englisch) und CHANGELOG.de.md (Deutsch).
 # Davor steht immer die Installationsanleitung.
 set -eu
 cd "$(dirname "$0")/.."
@@ -29,11 +30,20 @@ NOTES
 if [ -f "docs/release-notes/v$V.md" ]; then
     cat "docs/release-notes/v$V.md"
 else
-    echo "## Änderungen / Changes"
+    section() {
+        awk -v v="$V" '
+            $0 ~ "^## " v "( |$)" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+        ' "$1"
+    }
+    echo "## Changes"
     echo
-    awk -v v="$V" '
-        $0 ~ "^## " v "( |$)" { on = 1; next }
-        on && /^## / { exit }
-        on { print }
-    ' CHANGELOG.md
+    section CHANGELOG.md
+    if [ -f CHANGELOG.de.md ]; then
+        echo
+        echo "## Änderungen"
+        echo
+        section CHANGELOG.de.md
+    fi
 fi

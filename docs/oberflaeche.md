@@ -1,6 +1,6 @@
 # Oberfläche
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 Die Oberfläche läuft mit **Qt (PySide6)**. `install.sh` nimmt PySide6 vom System, wenn es da ist
 (`python3-pyside6.qtwidgets` auf Debian 13/neueren Ubuntus, `python3-pyside6` auf Fedora, `pyside6` auf
