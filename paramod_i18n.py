@@ -51,6 +51,63 @@ def t(text: str, **kw) -> str:
 
 # Deutsch → Englisch. Der Ton bleibt gleich genervt, nur eben auf Englisch.
 EN: dict[str, str] = {
+    # Mod-Prüfung vor dem Installieren (v0.13.0)
+    "paramod prüft nur grob: Pfade, Dateitypen und ob sich Programme als etwas anderes ausgeben. Das ist kein Virenscanner. Wenn nichts gemeldet wird, heißt das nicht, dass die Mod sicher ist. Und eine Warnung heißt nicht, dass sie schädlich ist.":
+        "paramod only checks roughly: paths, file types and whether programs pretend to be something else. This is not a virus scanner. If nothing is reported, that does not mean the mod is safe. And a warning does not mean it is harmful.",
+    "Kaputter Dateiname (Nullbyte): {path}": "Broken file name (null byte): {path}",
+    "Absoluter Pfad, würde irgendwo auf der Platte landen: {path}":
+        "Absolute path, would end up somewhere on your disk: {path}",
+    "Pfad zeigt aus dem Ordner heraus (../): {path}": "Path points out of the folder (../): {path}",
+    "… und {n} weitere.": "… and {n} more.",
+    "Zu viele Dateien im Archiv ({n}, Grenze {max}). Riecht nach Zip-Bombe.":
+        "Too many files in the archive ({n}, limit {max}). Smells like a zip bomb.",
+    "Entpackt wären das {size}, Grenze ist {max}. Riecht nach Zip-Bombe.":
+        "Unpacked that would be {size}, the limit is {max}. Smells like a zip bomb.",
+    "Zum Entpacken braucht's {size}, frei sind nur {free}.": "Unpacking needs {size}, only {free} is free.",
+    "Symlink im Archiv, könnte auf Dateien außerhalb zeigen: {path}":
+        "Symlink in the archive, could point to files outside: {path}",
+    "{path} bläht sich beim Entpacken über {ratio}-fach auf ({size}). Riecht nach Zip-Bombe.":
+        "{path} inflates more than {ratio}-fold when unpacked ({size}). Smells like a zip bomb.",
+    "Programm oder Skript ({ext}): {path}": "Program or script ({ext}): {path}",
+    "{path} ist ein Linux-Programm (ELF). In einer Paralives-Mod sehr seltsam.":
+        "{path} is a Linux program (ELF). Very odd in a Paralives mod.",
+    "{path} ist eine native Windows-DLL, kein .NET-Plugin. Für Paralives-Mods ungewöhnlich.":
+        "{path} is a native Windows DLL, not a .NET plugin. Unusual for Paralives mods.",
+    "{path}: DLL ohne erkennbaren BepInEx-Bezug. paramod würde sie trotzdem nach BepInEx/plugins legen.":
+        "{path}: DLL with no recognizable BepInEx reference. paramod would still put it into BepInEx/plugins.",
+    "Sonderdatei (Gerät, FIFO o. ä.): {path}": "Special file (device, FIFO or similar): {path}",
+    "Symlink im Ordner, könnte auf Dateien außerhalb zeigen: {path}":
+        "Symlink in the folder, could point to files outside: {path}",
+    "{path} heißt wie eine harmlose Datei, ist aber ein Windows-Programm.":
+        "{path} is named like a harmless file, but is a Windows program.",
+    "{path} ist ein ausführbares Skript (#!), auch wenn die Endung anders aussieht.":
+        "{path} is an executable script (#!), even though the extension says otherwise.",
+    "Achtung: „{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:":
+        "Heads up: “{name}” contains files that are unusual in a Paralives mod:",
+    "Nicht installiert. Wenn du der Quelle vertraust: paramod install --allow-suspicious \"{path}\"":
+        "Not installed. If you trust the source: paramod install --allow-suspicious \"{path}\"",
+    "„{name}“ nicht installiert, du hast nach der Warnung abgebrochen.":
+        "“{name}” not installed, you cancelled after the warning.",
+    "Trotz Warnungen der Prüfung installieren (Programme, Skripte …). Kaputte Archive (../, Symlinks, Zip-Bomben) bleiben gesperrt.":
+        "Install despite check warnings (programs, scripts …). Broken archives (../, symlinks, zip bombs) stay blocked.",
+    "Mod-Archiv/Ordner grob prüfen, ohne zu installieren (kein Virenscanner)":
+        "Roughly check a mod archive/folder without installing it (not a virus scanner)",
+    "Nicht installiert. Das Archiv ist kaputt gebaut oder will außerhalb seines Ordners schreiben:":
+        "Not installed. The archive is malformed or wants to write outside its folder:",
+    "{src} existiert nicht.": "{src} doesn't exist.",
+    "{name}: GESPERRT, würde nicht installiert:": "{name}: BLOCKED, would not be installed:",
+    "{name}: {n} Warnung(en), Installation nur nach Rückfrage:":
+        "{name}: {n} warning(s), would only install after asking:",
+    "{name}: nichts gemeldet. Das heißt nicht, dass die Datei sicher ist.":
+        "{name}: nothing reported. That does not mean the file is safe.",
+    "Trotzdem installieren? [j/N] ": "Install anyway? [y/N] ",
+    "„{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:":
+        "“{name}” contains files that are unusual in a Paralives mod:",
+    "Auffällige Dateien": "Unusual files",
+    "Trotzdem installieren": "Install anyway",
+    "Nicht installieren": "Don't install",
+    "Nur installieren, wenn du der Quelle wirklich vertraust.": "Only install if you really trust the source.",
+    "Trotzdem installieren?": "Install anyway?",
     # Logging & Fehlersuche (v0.12.0)
     "\nDas war ein Bug, kein Feature. Details stehen im Log: {path}\nFür einen Bug-Report: paramod log --report":
         "\nThat was a bug, not a feature. Details are in the log: {path}\nFor a bug report: paramod log --report",

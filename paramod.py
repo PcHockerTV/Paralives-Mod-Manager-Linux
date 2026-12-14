@@ -33,10 +33,11 @@ import zipfile
 from pathlib import Path
 
 import paramod_log as plog
+import paramod_scan as scan
 from paramod_i18n import t
 from paramod_log import traced
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 log = plog.get("core")
 
@@ -122,6 +123,35 @@ class ParamodError(Exception):
 class AlreadyExists(ParamodError):
     """Mod ist schon installiert; mit force=True wird überschrieben. Eigene Klasse, damit die GUIs
     nicht am (übersetzten) Meldungstext erkennen müssen, dass sie fragen dürfen."""
+
+
+class BlockedArchive(ParamodError):
+    """Archiv/Ordner verstößt gegen die Archiv-Hygiene (../, absolute Pfade, Symlinks, Zip-Bombe).
+    Wird nie installiert, auch nicht auf Nachfrage."""
+
+    def __init__(self, msg: str, findings: list | None = None) -> None:
+        super().__init__(msg)
+        self.findings = findings or []
+
+
+class SuspiciousContent(ParamodError):
+    """Auffällige Dateien (Programme, Skripte, getarnte Programme …). Mit allow_suspicious=True oder
+    einer Zusage über confirm_suspicious wird trotzdem installiert."""
+
+    def __init__(self, msg: str, findings: list, source: Path) -> None:
+        super().__init__(msg)
+        self.findings = findings
+        self.source = source
+
+
+class InstallCancelled(ParamodError):
+    """Nutzer hat nach einer Warnung abgebrochen. Kein Fehler im eigentlichen Sinn."""
+
+
+# Rückfrage bei Warnungen: Funktion(SuspiciousContent) -> bool. Setzen GUI bzw. CLI (nur mit Terminal).
+# None = niemand kann gefragt werden (z. B. nxm vom Browser ohne GUI) → Installation bricht ab.
+confirm_suspicious = None
+_accepted: set[tuple] = set()  # schon bestätigte Quellen dieser Sitzung, damit „Überschreiben?“ nicht nochmal fragt
 
 
 # CLI --sort (sprachneutral) → Anzeigename in paramod_browse.SORTS. Alte deutsche Werte gehen weiter.
@@ -279,13 +309,61 @@ def save_state(state: dict) -> None:
 
 # --------------------------------------------------------------------------- Archiv-Helfer
 
+def _blocked(found: list, what: str) -> BlockedArchive:
+    scan.log_findings(found, what)
+    return BlockedArchive(t("Nicht installiert. Das Archiv ist kaputt gebaut oder will außerhalb seines "
+                            "Ordners schreiben:") + "\n" + scan.summary(found), found)
+
+
 def _safe_extract(zf: zipfile.ZipFile, dest: Path) -> None:
+    """Entpacken nur, wenn die Archiv-Hygiene passt (../, absolute Pfade, Symlinks, Zip-Bomben, Platz)."""
+    found = scan.zip_hygiene(zf) or scan.space_check(zf, dest)
+    if found:
+        raise _blocked(found, f"Entpacken nach {dest.name}")
     dest = dest.resolve()
-    for member in zf.infolist():
+    for member in zf.infolist():  # doppelt hält besser: das Gleiche nochmal über echte Pfade
         target = (dest / member.filename).resolve()
         if dest != target and dest not in target.parents:
             raise ParamodError(t("Böses Zip, Pfad außerhalb: {filename}", filename=member.filename))
     zf.extractall(dest)
+
+
+def _source_key(src: Path) -> tuple:
+    st = src.stat()
+    return (str(src.resolve()), st.st_size, st.st_mtime_ns)
+
+
+def vet_source(src: Path, allow_suspicious: bool = False) -> list:
+    """Quelle vor dem Installieren prüfen. Hygiene-Verstöße → BlockedArchive (immer).
+    Warnungen → nachfragen (confirm_suspicious) oder SuspiciousContent. Gibt die akzeptierten
+    Warnungen zurück (leer = nichts gemeldet, was NICHT „sicher“ heißt)."""
+    found = scan.scan_path(src)
+    bad = scan.blocking(found)
+    if bad:
+        raise _blocked(bad, f"Prüfung {src.name}")
+    warn = scan.warnings(found)
+    if not warn:
+        log.info("Prüfung %s: nichts gemeldet (heißt nicht sicher)", src.name)
+        return []
+    scan.log_findings(warn, f"Prüfung {src.name}")
+    key = _source_key(src)
+    if allow_suspicious or key in _accepted:
+        log.warning("Prüfung %s: %d Warnung(en), trotzdem installieren (vorher bestätigt)", src.name, len(warn))
+        _accepted.add(key)
+        return warn
+    err = SuspiciousContent(
+        t("„{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:", name=src.name) + "\n"
+        + scan.summary(warn) + "\n\n" + scan.disclaimer() + "\n\n"
+        + t("Nicht installiert. Wenn du der Quelle vertraust: paramod install --allow-suspicious \"{path}\"",
+            path=src.resolve()), warn, src)
+    if confirm_suspicious is not None and confirm_suspicious(err):
+        log.warning("Prüfung %s: Nutzer installiert trotz %d Warnung(en)", src.name, len(warn))
+        _accepted.add(key)
+        return warn
+    if confirm_suspicious is not None:
+        log.info("Prüfung %s: Nutzer hat abgebrochen", src.name)
+        raise InstallCancelled(t("„{name}“ nicht installiert, du hast nach der Warnung abgebrochen.", name=src.name))
+    raise err
 
 
 def _unwrap(folder: Path) -> Path:
@@ -379,12 +457,18 @@ def _remove_path(p: Path) -> None:
 def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path | None = None,
                 name: str | None = None, version: str | None = None, update_url: str | None = None,
                 force: bool = False, keep_name: bool = False, kind: str | None = None,
-                auto_deps: bool = True, progress=None, extra: dict | None = None) -> str:
+                auto_deps: bool = True, progress=None, extra: dict | None = None,
+                allow_suspicious: bool = False) -> str:
     """Mod/Plugin installieren. Gibt den Namen zurück, unter dem es verwaltet wird.
-    auto_deps: fehlt BepInEx für einen Script-Mod, wird es automatisch mitinstalliert."""
+    auto_deps: fehlt BepInEx für einen Script-Mod, wird es automatisch mitinstalliert.
+    allow_suspicious: Warnungen der Prüfung (paramod_scan) ohne Rückfrage hinnehmen. Hygiene-Verstöße
+    (../, Symlinks, Zip-Bomben) blockieren trotzdem."""
     src = Path(source).expanduser()
     if not src.exists():
         raise ParamodError(t("{src} existiert nicht. Tippfehler sind auch eine Art von Mod.", src=src))
+    accepted = vet_source(src, allow_suspicious)
+    if accepted:
+        extra = {**(extra or {}), "scan_warnings": [f.as_dict() for f in accepted]}
     state = load_state()
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1003,6 +1087,11 @@ def main(argv=None) -> None:
     p.add_argument("--keep-name", action="store_true", help=t("Kein .mod an Ordnernamen anhängen"))
     p.add_argument("--kind", choices=["mod", "plugin", "framework"], help=t("Erkennung überstimmen"))
     p.add_argument("--no-deps", action="store_true", help=t("BepInEx nicht automatisch mitinstallieren"))
+    p.add_argument("--allow-suspicious", action="store_true",
+                   help=t("Trotz Warnungen der Prüfung installieren (Programme, Skripte …). "
+                          "Kaputte Archive (../, Symlinks, Zip-Bomben) bleiben gesperrt."))
+    sp = sub.add_parser("scan", help=t("Mod-Archiv/Ordner grob prüfen, ohne zu installieren (kein Virenscanner)"))
+    sp.add_argument("sources", nargs="+")
 
     for cmd, h in (("enable", t("Mod(s) aktivieren")), ("disable", t("Mod(s) deaktivieren")),
                    ("remove", t("Mod(s) löschen"))):
@@ -1109,6 +1198,9 @@ def main(argv=None) -> None:
         subcmd = next((getattr(args, a) for a in ("bcmd", "pcmd", "ncmd", "ccmd", "wcmd", "lcmd")
                        if getattr(args, a, None)), "")
         log.info("Befehl: paramod %s", f"{args.cmd} {subcmd}".strip())
+    global confirm_suspicious
+    if args.cmd != "nxm" and sys.stdin.isatty() and sys.stdout.isatty():
+        confirm_suspicious = _cli_confirm  # ohne Terminal (Browser, Skript) wird nicht gefragt
     try:
         _run(args, md, gd)
     except ParamodError as e:
@@ -1125,10 +1217,44 @@ def main(argv=None) -> None:
                    "Für einen Bug-Report: paramod log --report", path=plog.LOG_FILE))
 
 
+def _cli_confirm(err: SuspiciousContent) -> bool:
+    print(t("Achtung: „{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:",
+            name=err.source.name))
+    print(scan.summary(err.findings))
+    print("\n" + scan.disclaimer())
+    try:
+        answer = input(t("Trotzdem installieren? [j/N] ")).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("j", "ja", "y", "yes")
+
+
+def _run_scan(args) -> None:
+    for src in args.sources:
+        p = Path(src).expanduser()
+        if not p.exists():
+            print(t("{src} existiert nicht.", src=p))
+            continue
+        found = scan.scan_path(p)
+        bad, warn = scan.blocking(found), scan.warnings(found)
+        if bad:
+            print(t("{name}: GESPERRT, würde nicht installiert:", name=p.name))
+            print(scan.summary(bad, limit=50))
+        if warn:
+            print(t("{name}: {n} Warnung(en), Installation nur nach Rückfrage:", name=p.name, n=len(warn)))
+            print(scan.summary(warn, limit=50))
+        if not found:
+            print(t("{name}: nichts gemeldet. Das heißt nicht, dass die Datei sicher ist.", name=p.name))
+    print("\n" + scan.disclaimer())
+
+
 def _run(args, md, gd) -> None:
-    if args.cmd == "install":
+    if args.cmd == "scan":
+        _run_scan(args)
+    elif args.cmd == "install":
         name = install_mod(args.source, md, gd, args.name, args.mod_version, args.update_url,
-                           args.force, args.keep_name, args.kind, auto_deps=not args.no_deps)
+                           args.force, args.keep_name, args.kind, auto_deps=not args.no_deps,
+                           allow_suspicious=args.allow_suspicious)
         print(t("Installiert: {name}", name=name))
         nx = _nexus()
         if nx.get_key() and Path(args.source).expanduser().is_file():

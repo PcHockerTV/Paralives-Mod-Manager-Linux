@@ -28,6 +28,9 @@ Details: [docs/curseforge.md](docs/curseforge.md) (German).
 - **Manage mods:** install from a zip, folder, `.paralives` or `.dll`, enable/disable, remove,
   also many at once. Search, list or tile view, custom display names (updates keep working),
   "Show in folder". Mods that didn't come through paramod (Workshop, copied by hand) show up too.
+- **Check before installing:** blocks archives that want to write outside their folder (`../`, absolute paths,
+  symlinks) and zip bombs. Warns about programs, scripts and disguised executables and asks first. Not a virus
+  scanner: nothing reported does not mean safe. More in [docs/pruefung.md](docs/pruefung.md) (German).
 - **Find conflicts:** duplicate mods, missing BepInEx, empty/broken folders, the same files in several
   mods, outdated mods, errors from the BepInEx log. Harmless ones can be ignored (they come
   back as soon as something changes). Plus an honest list of what can't be detected.
@@ -108,6 +111,7 @@ The detailed docs are currently only available in German.
 | [Nexus Mods](docs/nexus.md) | API key, `nxm://` links, updates without Premium, browsing |
 | [CurseForge](docs/curseforge.md) | API key, downloads, rules in favor of mod authors |
 | [Steam Workshop](docs/workshop.md) | what works, what doesn't, and why |
+| [Check before installing](docs/pruefung.md) | what gets blocked, what triggers a warning, what the check can't do |
 | [BepInEx & script mods](docs/bepinex.md) | loader, dependencies, how paramod sorts zips |
 | [Assumptions & open issues](docs/annahmen.md) | what's still untested, what's still missing |
 | [Changelog](CHANGELOG.md) | what changed when |

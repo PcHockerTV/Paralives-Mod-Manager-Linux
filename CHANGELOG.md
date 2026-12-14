@@ -4,6 +4,24 @@
 
 All notable changes to `paramod`. Newest first. Dates in YYYY-MM-DD format.
 
+## 0.13.0 (2026-12-14)
+A rough look into every mod before it lands in your game. Not a virus scanner, and it says so.
+- **Archive hygiene, always on:** zips and folders that want to write outside their folder (`../`, absolute paths,
+  drive letters, also with backslashes), symlinks, special files and zip bombs (too many files, too large unpacked,
+  absurd compression ratio) are never installed, not even on request. Also checks free space before unpacking.
+  Applies to every install route: file/folder, drag & drop, Nexus (`nxm://`), CurseForge, Browse, updates;
+  BepInEx zips and backups get the hygiene check too.
+- **Warnings with a choice:** programs and scripts (`.exe`, `.bat`, `.ps1`, `.vbs`, `.js`, `.sh`, `.py` …),
+  disguised programs (a `.png` that is really an `.exe`), native DLLs and DLLs without any BepInEx reference trigger
+  a dialog: "Install anyway" or "Don't install" (default). Cancelled installs show up as cancelled under "Downloads".
+  Accepted warnings are recorded in `state.json` and the log.
+- **Honest wording:** every warning and `paramod scan` say clearly that nothing reported does not mean safe.
+- **CLI:** `paramod scan <file/folder>` checks without installing. `paramod install` asks in the terminal,
+  `--allow-suspicious` accepts warnings (blocked stays blocked). Without a terminal (`nxm://` without the GUI)
+  it cancels and names the downloaded file.
+- New module `paramod_scan.py` (stdlib only), tests in `tests/` (`python3 -m unittest discover -s tests`).
+- Docs: [docs/pruefung.md](docs/pruefung.md) (German).
+
 ## 0.12.0 (2026-12-14)
 So that bug reports say more than "doesn't work".
 - **Log file:** `~/.local/state/paramod/paramod.log` (XDG state), rotates at 1 MB, three old ones are kept. Readable
