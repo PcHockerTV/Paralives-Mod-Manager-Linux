@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.11.1 (2026-12-14)
+Nexus-Anfragen noch sparsamer, bevor paramod öffentlich vorgestellt wird.
+- Update-Prüfung merkt sich laut `updated.json` unveränderte Mods als geprüft. Vorher rutschten sie nach
+  einem Monat aus dem Fenster, und jede Prüfung fragte wieder `files.json` für jede einzelne Mod ab.
+- `updated.json` mit dem kleinsten passenden Zeitraum (`1d`, `1w`, `1m`) statt immer einem Monat.
+- Nach einem 429 (oder wenn Tages- und Stundenkontingent auf 0 stehen) fragt paramod bis zum Reset
+  (`Retry-After` bzw. `X-RL-Hourly-Reset`) gar nicht mehr, statt weiter gegen die Wand zu laufen.
+- Geprüft: Alle Nexus-Anfragen (v1 und GraphQL v2) schicken `Application-Name`, `Application-Version`
+  und einen User-Agent mit Version und Repo-Link.
+
 ## 0.11.0 (2026-12-14)
 Für alle, die mehr als ein Mod-Set haben. Oder neue Mods erst mal in Quarantäne testen wollen.
 - **Profile:** Hauptprofil plus beliebig viele eigene. Umschalter oben rechts, „⋯“ daneben zum Anlegen

@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 import paramod as pm
@@ -50,6 +51,11 @@ OLD_CATEGORIES = {"OLD_VERSION", "ARCHIVED", "DELETED", "REMOVED"}
 
 # Zuletzt gesehene Rate-Limits (X-RL-*-Remaining). Nexus: 20.000/Tag, danach 500/Stunde.
 rate_limits: dict[str, int] = {}
+# Nach einem 429 (oder wenn beide Kontingente auf 0 stehen) bis zu diesem Zeitpunkt gar nicht mehr fragen.
+_blocked_until = 0.0
+# updated.json cached Nexus selbst ein paar Minuten. Um so viel tun wir so, als hätten wir früher geprüft,
+# damit ein frisch hochgeladenes Update, das in der gecachten Antwort fehlt, beim nächsten Mal auffällt.
+UPDATED_SLACK = 15 * 60
 
 
 class NexusError(pm.ParamodError):
@@ -101,7 +107,33 @@ def is_premium() -> bool:
 
 # --------------------------------------------------------------------------- HTTP
 
+def _reset_time(headers) -> float:
+    """Wann Nexus wieder Anfragen annimmt: Retry-After, sonst X-RL-Hourly-Reset, sonst nächste volle Stunde."""
+    ra = (headers.get("Retry-After") or "").strip() if headers else ""
+    if ra.isdigit():
+        return time.time() + int(ra)
+    reset = (headers.get("X-RL-Hourly-Reset") or "").strip() if headers else ""
+    if reset:
+        try:
+            return datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    return (int(time.time()) // 3600 + 1) * 3600
+
+
+def _note_limits(headers) -> None:
+    global _blocked_until
+    for h in ("X-RL-Daily-Remaining", "X-RL-Hourly-Remaining"):
+        if (headers.get(h) or "").isdigit():
+            rate_limits[h] = int(headers[h])
+    if rate_limits.get("X-RL-Daily-Remaining") == 0 and rate_limits.get("X-RL-Hourly-Remaining") == 0:
+        _blocked_until = _reset_time(headers)
+
+
 def _api(path: str, params: dict | None = None, key: str | None = None):
+    global _blocked_until
+    if time.time() < _blocked_until:
+        raise NexusError(t("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit."))
     key = key or get_key()
     if not key:
         raise NexusError(t("Kein Nexus-API-Key. In paramod unter „Einstellungen“ eintragen (kostenlos, ohne Premium): {KEY_PAGE}", KEY_PAGE=KEY_PAGE))
@@ -113,9 +145,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
         "Application-Name": "paramod", "Application-Version": pm.__version__})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            for h in ("X-RL-Daily-Remaining", "X-RL-Hourly-Remaining"):
-                if r.headers.get(h, "").isdigit():
-                    rate_limits[h] = int(r.headers[h])
+            _note_limits(r.headers)
             return json.load(r)
     except urllib.error.HTTPError as e:
         msg = ""
@@ -130,6 +160,7 @@ def _api(path: str, params: dict | None = None, key: str | None = None):
         if e.code == 404:
             raise NexusNotFound(t("Bei Nexus nicht gefunden ({path}). {msg}", path=path, msg=msg).strip()) from e
         if e.code == 429:
+            _blocked_until = _reset_time(e.headers)
             raise NexusError(t("Nexus-Rate-Limit erreicht. Später nochmal, die zählen mit.")) from e
         raise NexusError(t("Nexus-API-Fehler {code}: {x0}", code=e.code, x0=msg or e.reason)) from e
     except urllib.error.URLError as e:
@@ -363,8 +394,10 @@ def check_updates(force_all: bool = False, progress=None) -> list[dict]:
     now = int(time.time())
     changed: dict[int, int] | None = None
     oldest = min((nx.get("checked_at") or 0) for nx in linked.values())
-    if not force_all and now - oldest < 27 * 86400:  # updated.json reicht max. einen Monat zurück
-        changed = updated_mods("1m")
+    age = now - oldest
+    if not force_all and age < 27 * 86400:  # updated.json reicht max. einen Monat zurück
+        # kleinster Zeitraum, der reicht: kleinere Antwort, gleiche Aussage
+        changed = updated_mods("1d" if age < 20 * 3600 else "1w" if age < 6 * 86400 else "1m")
 
     results = []
     files_cache: dict[int, dict] = {}
@@ -381,6 +414,12 @@ def check_updates(force_all: bool = False, progress=None) -> list[dict]:
                        "name": succ.get("name"), "uploaded": succ.get("uploaded_timestamp")}
                       if succ else None)
             _set_nexus(name, latest=latest, checked_at=now)
+        elif changed is not None:
+            # laut updated.json unverändert: als geprüft merken, sonst rutscht die Mod nach einem Monat
+            # aus dem Fenster und jede Prüfung fragt wieder files.json für alles ab
+            seen = max(nx.get("checked_at") or 0, now - UPDATED_SLACK)
+            if seen != nx.get("checked_at"):
+                _set_nexus(name, checked_at=seen)
         if progress:
             progress(i + 1, len(linked))
         results.append({"name": name, "title": nx.get("title"), "mod_id": mod_id,
