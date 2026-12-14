@@ -19,7 +19,10 @@
 ## Updates
 - **Updates prüfen** prüft alle verknüpften Mods. Sparsam: erst eine Anfrage `updated.json` für das
   ganze Spiel, dann `files.json` nur für Mods, die sich seitdem geändert haben. Nexus erlaubt
-  20.000 Anfragen pro Tag, das reicht für ein paar Mods. Großzügig geschätzt.
+  20.000 Anfragen pro Tag, das reicht für ein paar Mods. Großzügig geschätzt. Unveränderte Mods gelten danach
+  als geprüft, der Zeitraum (`1d`/`1w`/`1m`) ist so klein wie möglich. Geprüft wird nur auf Knopfdruck.
+- Rate-Limits: paramod liest `X-RL-*-Remaining` mit und fragt nach einem 429 bis zum Reset gar nicht mehr.
+  Jede Anfrage trägt `Application-Name: paramod`, `Application-Version` und einen passenden User-Agent.
 - **Update holen** öffnet ohne Premium die Dateiseite: dort wieder „Vortex“ bzw. „Mod Manager Download“
   klicken, paramod ersetzt die alte Version (war sie aus, bleibt die neue auch aus). Mit Premium lädt paramod direkt.
 
