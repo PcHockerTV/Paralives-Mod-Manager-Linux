@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag, z. B. v0.9.0. Gibt's ihn noch nicht, wird er auf dem gewählten Branch angelegt."
+        description: "Version, z. B. v0.12.0 oder 0.12.0 (das v wird ergänzt). Gibt's den Tag noch nicht, wird er auf dem gewählten Branch angelegt."
         required: true
 
 permissions:
@@ -18,10 +18,22 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      TAG_INPUT: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Tag vereinheitlichen
+        run: |
+          # "0.12.0", "v0.12.0" und " v0.12.0 " sind alle dasselbe: v0.12.0
+          T=$(printf '%s' "$TAG_INPUT" | tr -d '[:space:]')
+          T=${T#v}; T=${T#V}
+          if [ -z "$T" ]; then
+            echo "::error::Kein Tag angegeben. Beispiel: v0.12.0"
+            exit 1
+          fi
+          echo "TAG=v$T" >> "$GITHUB_ENV"
+          echo "Tag: v$T"
+
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -37,7 +49,7 @@ jobs:
         run: |
           VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' paramod.py)
           if [ "v$VERSION" != "$TAG" ]; then
-            echo "::error::Tag $TAG passt nicht zu __version__ = $VERSION in paramod.py"
+            echo "::error::Tag $TAG passt nicht zur Version in paramod.py (__version__ = \"$VERSION\", erwartet wird also v$VERSION). Entweder den Tag anpassen oder __version__ hochzählen."
             exit 1
           fi
           for f in CHANGELOG.md CHANGELOG.de.md; do

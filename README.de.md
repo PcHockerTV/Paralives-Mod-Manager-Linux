@@ -17,7 +17,7 @@ Drittanbieter abgeschaltet (`allowModDistribution: false` / keine `downloadUrl`)
 CurseForge-Seite. Keine Werbung, keine Bezahlfunktionen, keine Telemetrie, kein eingebauter Webbrowser,
 kein Scraping. Details: [docs/curseforge.md](docs/curseforge.md).
 
-**Status:** früher Prototyp, aktuell v0.9.0 ([Versionsverlauf](CHANGELOG.de.md)). Python 3.9+.
+**Status:** früher Prototyp, aktuell v0.12.0 ([Versionsverlauf](CHANGELOG.de.md)). Python 3.9+.
 
 ![Mods](docs/screenshot-mods.png)
 
@@ -65,9 +65,9 @@ lokal beim Nutzer und landen nie im Repo. Einrichtung: [Nexus Mods](docs/nexus.m
 die neueste `paramod-<version>.tar.gz` laden, entpacken, installieren. Kein root, kein git.
 
 ```bash
-curl -LO https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases/download/v0.9.0/paramod-0.9.0.tar.gz
-tar xzf paramod-0.9.0.tar.gz
-cd paramod-0.9.0
+curl -LO https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/releases/download/v0.12.0/paramod-0.12.0.tar.gz
+tar xzf paramod-0.12.0.tar.gz
+cd paramod-0.12.0
 ./install.sh          # legt 'paramod' in ~/.local/bin und einen Eintrag ins Anwendungsmenü
 paramod gui
 ```
