@@ -1,6 +1,6 @@
 # Steam Workshop
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 Workshop-Abos liegen in `steamapps/workshop/content/1118520/<ID>` und gehören Steam. paramod zeigt sie mit
 Titel (öffentliche Steam-Web-API, ohne Key) und kann:

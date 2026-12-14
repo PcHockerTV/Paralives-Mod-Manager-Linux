@@ -1,6 +1,6 @@
 # CurseForge
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 ## Einrichten
 CurseForge geht an, sobald unter **Einstellungen → CurseForge** ein API-Key steht (gibt's nur per Antrag

@@ -1,6 +1,6 @@
 # BepInEx, Abhängigkeiten und Script-Mods
 
-[← zurück zum README](../README.md)
+[← zurück zum README](../README.de.md)
 
 Script-Mods (z. B. Construction Tools, ParaScript, The Traits Project) laufen über
 **BepInEx 5 (Unity Mono, Windows x64)**. Das ist auch die einzige Abhängigkeit, die praktisch jede

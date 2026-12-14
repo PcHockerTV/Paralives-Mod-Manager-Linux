@@ -40,7 +40,9 @@ jobs:
             echo "::error::Tag $TAG passt nicht zu __version__ = $VERSION in paramod.py"
             exit 1
           fi
-          grep -q "^## $VERSION" CHANGELOG.md || echo "::warning::CHANGELOG.md hat keinen Abschnitt für $VERSION"
+          for f in CHANGELOG.md CHANGELOG.de.md; do
+            grep -q "^## $VERSION" "$f" || echo "::warning::$f hat keinen Abschnitt für $VERSION"
+          done
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Syntax-Check
