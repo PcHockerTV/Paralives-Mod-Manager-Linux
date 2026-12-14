@@ -6,6 +6,8 @@
 ```bash
 paramod where                         # erkannte Pfade anzeigen
 paramod install ~/Downloads/mod.zip   # .zip, Ordner, .paralives oder .dll (--keep-name: kein .mod anhängen)
+paramod scan ~/Downloads/mod.zip      # nur grob prüfen, nichts installieren (kein Virenscanner)
+paramod install --allow-suspicious mod.zip   # trotz Warnungen installieren, siehe pruefung.md
 paramod list
 paramod disable MeinMod
 paramod enable MeinMod

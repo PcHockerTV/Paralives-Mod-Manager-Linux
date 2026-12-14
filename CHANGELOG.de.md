@@ -4,6 +4,24 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.13.0 (2026-12-14)
+Ein grober Blick in jede Mod, bevor sie im Spiel landet. Kein Virenscanner, und das steht auch dran.
+- **Archiv-Hygiene, immer an:** Zips und Ordner, die außerhalb ihres Ordners schreiben wollen (`../`, absolute
+  Pfade, Laufwerksbuchstaben, auch mit Backslash), Symlinks, Sonderdateien und Zip-Bomben (zu viele Dateien, entpackt
+  zu groß, absurder Kompressionsfaktor) werden nie installiert, auch nicht auf Nachfrage. Vor dem Entpacken wird
+  außerdem der freie Platz geprüft. Gilt für jeden Weg: Datei/Ordner, Drag & Drop, Nexus (`nxm://`), CurseForge,
+  Stöbern, Updates; BepInEx-Zips und Backups bekommen die Hygiene-Prüfung auch.
+- **Warnungen mit Wahl:** Programme und Skripte (`.exe`, `.bat`, `.ps1`, `.vbs`, `.js`, `.sh`, `.py` …), getarnte
+  Programme (eine `.png`, die eigentlich eine `.exe` ist), native DLLs und DLLs ganz ohne BepInEx-Bezug bringen einen
+  Dialog: „Trotzdem installieren“ oder „Nicht installieren“ (Standard). Abgebrochenes steht unter „Downloads“ als
+  abgebrochen. Hingenommene Warnungen stehen in `state.json` und im Log.
+- **Ehrliche Texte:** Jede Warnung und `paramod scan` sagen klar, dass „nichts gefunden“ nicht „sicher“ heißt.
+- **CLI:** `paramod scan <Datei/Ordner>` prüft, ohne zu installieren. `paramod install` fragt im Terminal nach,
+  `--allow-suspicious` nimmt Warnungen hin (Gesperrtes bleibt gesperrt). Ohne Terminal (`nxm://` ohne GUI) wird
+  abgebrochen und die heruntergeladene Datei genannt.
+- Neues Modul `paramod_scan.py` (nur stdlib), Tests in `tests/` (`python3 -m unittest discover -s tests`).
+- Doku: [docs/pruefung.md](docs/pruefung.md).
+
 ## 0.12.0 (2026-12-14)
 Damit Bug-Reports mehr hergeben als „geht nicht“.
 - **Logdatei:** `~/.local/state/paramod/paramod.log` (XDG-State), rotiert bei 1 MB, drei alte bleiben. Nur für

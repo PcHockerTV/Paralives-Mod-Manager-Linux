@@ -48,6 +48,7 @@ import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
 import paramod_profiles as prof  # noqa: E402
 import paramod_reset as reset  # noqa: E402
+import paramod_scan as scan  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_i18n as i18n  # noqa: E402
 import paramod_log as plog  # noqa: E402
@@ -472,6 +473,7 @@ class Bridge(QObject):
     preview = Signal(str, str)                   # mod-name, bildpfad ("" = keins)
     image = Signal(str, str)                     # bild-url, lokaler pfad ("" = keins)
     bg = Signal(object, object, object)          # callback, ergebnis, fehler (leise Hintergrundarbeit)
+    ask = Signal(object)                         # Rückfrage aus einem Job: {"err": …, "answer": bool}
 
 
 class BgJob(QRunnable):
@@ -1245,6 +1247,9 @@ class MainWindow(QMainWindow):
         self.bridge.preview.connect(self._on_preview)
         self.bridge.image.connect(self._on_image)
         self.bridge.bg.connect(lambda cb, res, err: cb(res, err))
+        # Warnungen der Mod-Prüfung: Job-Thread wartet, bis im Hauptthread geantwortet wurde.
+        self.bridge.ask.connect(self._ask_suspicious, Qt.BlockingQueuedConnection)
+        pm.confirm_suspicious = self._confirm_suspicious
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(2)
         self.preview_pool = QThreadPool(self)
@@ -2022,6 +2027,29 @@ class MainWindow(QMainWindow):
         icon = QMessageBox.Warning if warn else QMessageBox.Question
         box = QMessageBox(icon, title, text, QMessageBox.Yes | QMessageBox.No, self)
         return box.exec() == QMessageBox.Yes
+
+    def _confirm_suspicious(self, err) -> bool:
+        """Von pm.install_mod aufgerufen, meist aus einem Job-Thread."""
+        req = {"err": err, "answer": False}
+        if QThread.currentThread() == self.thread():
+            self._ask_suspicious(req)
+        else:
+            self.bridge.ask.emit(req)  # blockiert, bis der Dialog zu ist
+        return req["answer"]
+
+    def _ask_suspicious(self, req: dict) -> None:
+        err = req["err"]
+        box = QMessageBox(QMessageBox.Warning, t("Auffällige Dateien"),
+                          t("„{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:",
+                            name=err.source.name) + "\n\n" + scan.summary(err.findings), parent=self)
+        box.setInformativeText(scan.disclaimer() + "\n\n"
+                               + t("Nur installieren, wenn du der Quelle wirklich vertraust."))
+        go = box.addButton(t("Trotzdem installieren"), QMessageBox.AcceptRole)
+        stop = box.addButton(t("Nicht installieren"), QMessageBox.RejectRole)
+        box.setDefaultButton(stop)
+        box.setEscapeButton(stop)
+        box.exec()
+        req["answer"] = box.clickedButton() is go
 
     def install_mod(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, t("Mod auswählen"), str(Path.home() / "Downloads"),
@@ -3257,6 +3285,10 @@ class MainWindow(QMainWindow):
             return text
 
         def failed(exc):
+            if isinstance(exc, pm.InstallCancelled):  # nach Warnung abgebrochen: kein Fehler, nur Notiz
+                e.update(state="cancelled", msg=str(exc), finished=time.time())
+                self.say(str(exc))
+                return True
             e.update(state="error", msg=str(exc), finished=time.time())
             if not (e["on_error"] and e["on_error"](exc)):
                 self.say(t("Fehler bei „{name}“: {e}", name=e["title"], e=exc))
@@ -3781,7 +3813,11 @@ class MainWindow(QMainWindow):
             self._update_nexus_card()
         else:
             self.refresh()
-            if not (on_error and on_error(error)):
+            if on_error and on_error(error):
+                pass
+            elif isinstance(error, pm.InstallCancelled):  # nach Warnung abgebrochen: kein Fehler-Popup
+                self.say(str(error))
+            else:
                 self.say(t("Fehler: {e}", e=error))
                 if plog.is_unexpected(error):  # echter Bug: mit Log-Pfad und Bug-Report-Knöpfen
                     bug_box(self, t("Hat nicht geklappt"), f"{type(error).__name__}: {error}")

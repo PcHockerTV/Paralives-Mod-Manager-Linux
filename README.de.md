@@ -27,6 +27,9 @@ kein Scraping. Details: [docs/curseforge.md](docs/curseforge.md).
 - **Mods verwalten:** installieren aus Zip, Ordner, `.paralives` oder `.dll`, an/aus schalten, entfernen,
   auch viele auf einmal. Suche, Listen- oder Kachelansicht, eigene Anzeigenamen (Updates laufen weiter),
   „Im Ordner anzeigen“. Auch Mods, die nicht über paramod kamen (Workshop, von Hand kopiert), tauchen auf.
+- **Prüfung vor dem Installieren:** sperrt Archive, die außerhalb ihres Ordners schreiben wollen (`../`, absolute
+  Pfade, Symlinks), und Zip-Bomben. Warnt vor Programmen, Skripten und getarnten Programmen und fragt nach. Kein
+  Virenscanner: nichts gefunden heißt nicht sicher. Mehr in [docs/pruefung.md](docs/pruefung.md).
 - **Konflikte finden:** doppelte Mods, fehlendes BepInEx, leere/kaputte Ordner, gleiche Dateien in mehreren
   Mods, veraltete Mods, Fehler aus dem BepInEx-Log. Harmloses lässt sich ignorieren (kommt
   wieder, sobald es sich ändert). Und eine ehrliche Liste, was sich nicht erkennen lässt.
@@ -103,6 +106,7 @@ WINEDLLOVERRIDES="winhttp=n,b" %command%
 | [Nexus Mods](docs/nexus.md) | API-Key, `nxm://`-Links, Updates ohne Premium, Stöbern |
 | [CurseForge](docs/curseforge.md) | API-Key, Downloads, Regeln zugunsten der Mod-Autoren |
 | [Steam Workshop](docs/workshop.md) | was geht, was nicht, und warum |
+| [Prüfung vor dem Installieren](docs/pruefung.md) | was gesperrt wird, was warnt, was die Prüfung nicht kann |
 | [BepInEx & Script-Mods](docs/bepinex.md) | Loader, Abhängigkeiten, wie paramod Zips einsortiert |
 | [Annahmen & offene Punkte](docs/annahmen.md) | was noch ungetestet ist, was noch fehlt |
 | [Versionsverlauf](CHANGELOG.de.md) | was sich wann geändert hat |

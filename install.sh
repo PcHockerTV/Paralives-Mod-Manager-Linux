@@ -14,7 +14,7 @@ if [ "${1:-}" = "--remove" ]; then
         echo "Hinweis: nxm://-Links haben jetzt keinen Öffner mehr."
     fi
     rm -f "$BIN/paramod" "$APPS/paramod.desktop" "$APPS/paramod-nxm.desktop"
-    rm -f "$LIB/paramod.py" "$LIB/paramod_gui.py" "$LIB/paramod_nexus.py" "$LIB/paramod_qt.py" "$LIB/paramod_previews.py" "$LIB/paramod_browse.py" "$LIB/paramod_curseforge.py" "$LIB/paramod_i18n.py" "$LIB/paramod_backup.py" "$LIB/paramod_check.py" "$LIB/paramod_reset.py" "$LIB/paramod_details.py" "$LIB/paramod_profiles.py" "$LIB/paramod_log.py"
+    rm -f "$LIB/paramod.py" "$LIB/paramod_gui.py" "$LIB/paramod_nexus.py" "$LIB/paramod_qt.py" "$LIB/paramod_previews.py" "$LIB/paramod_browse.py" "$LIB/paramod_curseforge.py" "$LIB/paramod_i18n.py" "$LIB/paramod_backup.py" "$LIB/paramod_check.py" "$LIB/paramod_reset.py" "$LIB/paramod_details.py" "$LIB/paramod_profiles.py" "$LIB/paramod_log.py" "$LIB/paramod_scan.py"
     rm -rf "$LIB/venv"
     rmdir "$LIB" 2>/dev/null || true
     echo "paramod entfernt. Mods und ~/.local/share/paramod bleiben."
@@ -25,7 +25,7 @@ command -v python3 >/dev/null || { echo "python3 fehlt. Ernsthaft?"; exit 1; }
 mkdir -p "$LIB" "$BIN" "$APPS"
 cp "$HERE/paramod.py" "$HERE/paramod_gui.py" "$HERE/paramod_nexus.py" "$HERE/paramod_qt.py" \
    "$HERE/paramod_previews.py" "$HERE/paramod_browse.py" "$HERE/paramod_curseforge.py" "$HERE/paramod_i18n.py" \
-   "$HERE/paramod_backup.py" "$HERE/paramod_check.py" "$HERE/paramod_reset.py" "$HERE/paramod_details.py" "$HERE/paramod_profiles.py" "$HERE/paramod_log.py" "$LIB/"
+   "$HERE/paramod_backup.py" "$HERE/paramod_check.py" "$HERE/paramod_reset.py" "$HERE/paramod_details.py" "$HERE/paramod_profiles.py" "$HERE/paramod_log.py" "$HERE/paramod_scan.py" "$LIB/"
 
 # Qt-Oberfläche (Glas-Look, Vorschaubilder) braucht PySide6. Reihenfolge: Systempaket nehmen, wenn da,
 # sonst eine eigene venv unter $LIB/venv (kein sudo, fasst dein System-Python nicht an).

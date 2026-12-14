@@ -21,6 +21,7 @@ import paramod as pm  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_log as plog  # noqa: E402
+import paramod_scan as scan  # noqa: E402
 
 _log = plog.get("gui-tk")
 
@@ -54,6 +55,7 @@ class App(tk.Tk):
         self.minsize(760, 560)
         self.configure(bg=BG)
         self._jobs: queue.Queue = queue.Queue()
+        pm.confirm_suspicious = self._confirm_suspicious
         self._busy = False
         self._style()
         self._build()
@@ -279,6 +281,26 @@ class App(tk.Tk):
             except pm.ParamodError:
                 pass
         return name
+
+    def _confirm_suspicious(self, err) -> bool:
+        """Rückfrage der Mod-Prüfung. Kommt aus dem Job-Thread, Tk darf aber nur der Hauptthread:
+        Frage in die Job-Schlange, _poll stellt sie, Job wartet auf die Antwort."""
+        req = {"err": err, "answer": False, "ev": threading.Event()}
+        if threading.current_thread() is threading.main_thread():
+            self._ask_suspicious(req)
+        else:
+            self._jobs.put(("ask", req, None))
+            req["ev"].wait()
+        return req["answer"]
+
+    def _ask_suspicious(self, req: dict) -> None:
+        err = req["err"]
+        req["answer"] = messagebox.askyesno(
+            t("Auffällige Dateien"),
+            t("„{name}“ enthält Dateien, die in einer Paralives-Mod ungewöhnlich sind:", name=err.source.name)
+            + "\n\n" + scan.summary(err.findings) + "\n\n" + scan.disclaimer() + "\n\n"
+            + t("Trotzdem installieren?"), icon="warning", default="no", parent=self)
+        req["ev"].set()
 
     def _maybe_force(self, path: str, err: Exception) -> bool:
         if isinstance(err, pm.AlreadyExists) and messagebox.askyesno(
@@ -695,6 +717,9 @@ class App(tk.Tk):
                         self.progress.stop()
                         self.progress.configure(mode="determinate", maximum=t, value=d)
                     continue
+                if item[0] == "ask":  # Rückfrage aus dem Job, der läuft weiter
+                    self._ask_suspicious(item[1])
+                    continue
                 self._busy = False
                 self.progress.stop()
                 self.progress.configure(mode="determinate", value=0)
@@ -706,7 +731,9 @@ class App(tk.Tk):
                     self._update_nexus_card()
                 else:
                     self.refresh()
-                    if not (cb and cb(val)):
+                    if isinstance(val, pm.InstallCancelled):
+                        self.status.set(str(val))
+                    elif not (cb and cb(val)):
                         self.status.set(t("Fehler: {val}", val=val))
                         messagebox.showerror(t("Hat nicht geklappt"), str(val), parent=self)
         except queue.Empty:
