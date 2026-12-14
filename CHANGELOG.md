@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.11.0 (2026-12-14)
+Für alle, die mehr als ein Mod-Set haben. Oder neue Mods erst mal in Quarantäne testen wollen.
+- **Profile:** Hauptprofil plus beliebig viele eigene. Umschalter oben rechts, „⋯“ daneben zum Anlegen
+  (leer oder als Kopie des aktiven), Duplizieren, Umbenennen und Löschen. Hauptprofil bleibt immer.
+- **Ohne Datenverlust:** Jede Mod liegt nur einmal auf der Platte, ein Profil merkt sich nur, was an ist.
+  Wechseln = deaktivieren bzw. aktivieren wie gewohnt (Parkplatz), auch für Script- und Framework-Mods.
+  Updates gelten für alle Profile, ein neuer Ordnername nach einem Update wird in allen Profilen nachgezogen.
+- Neue Mods sind nur im aktiven Profil an. Workshop-Mods und BepInEx gelten für alle Profile.
+- Wechsel wird verweigert, solange Paralives läuft. Löschen einer Mod sagt dazu, dass es alle Profile trifft.
+- Profile wandern mit ins **Backup** (Einspielen ergänzt nur fehlende).
+- CLI: `paramod profile list|create|switch|rename|duplicate|delete`.
+- Neues Modul `paramod_profiles.py`.
+
 ## 0.10.0 (2026-12-13)
 Für Konflikte, die man kennt und mit denen man leben kann.
 - **Konflikte ignorieren:** Jede Karte im Konflikte-Reiter hat einen Knopf „Ignorieren“. Das Problem

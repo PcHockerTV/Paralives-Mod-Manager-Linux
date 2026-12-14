@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
                                QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QVBoxLayout,
-                               QWidget, QCheckBox)
+                               QWidget, QCheckBox, QRadioButton)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paramod as pm  # noqa: E402
@@ -46,6 +46,7 @@ import paramod_curseforge as cf  # noqa: E402
 import paramod_details as dt  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
+import paramod_profiles as prof  # noqa: E402
 import paramod_reset as reset  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_i18n as i18n  # noqa: E402
@@ -1076,6 +1077,49 @@ class ResetDialog(QDialog):
         return self.chk_backup.isEnabled() and self.chk_backup.isChecked()
 
 
+class ProfileDialog(QDialog):
+    """Neues Profil: Name, leer oder mit den Mods des aktiven Profils, gleich wechseln ja/nein."""
+
+    def __init__(self, parent: QWidget, active_name: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(t("Neues Profil"))
+        self.setMinimumWidth(480)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        bd = Backdrop(False)
+        outer.addWidget(bd)
+        root = QVBoxLayout(bd)
+        root.setContentsMargins(18, 16, 18, 16)
+        box, bl = glass_box()
+        bl.setSpacing(10)
+        bl.addWidget(label(t("Neues Profil"), h2=True))
+        bl.addWidget(label(t("Ein Profil merkt sich, welche Mods an sind. Installiert ist jede Mod nur einmal, "
+                             "Updates gelten für alle Profile."), muted=True, wrap=True))
+        self.name = QLineEdit()
+        self.name.setPlaceholderText(t("Name, z. B. „Test“ oder „Nur Möbel“"))
+        self.name.setMaxLength(prof.MAX_NAME)
+        bl.addWidget(self.name)
+        self.rb_empty = QRadioButton(t("Leer starten (alle Mods aus), gut zum Testen neuer Mods"))
+        self.rb_copy = QRadioButton(t("Mods von „{name}“ übernehmen", name=active_name))
+        self.rb_empty.setChecked(True)
+        for rb in (self.rb_empty, self.rb_copy):
+            rb.setCursor(Qt.PointingHandCursor)
+            bl.addWidget(rb)
+        self.chk_switch = QCheckBox(t("Gleich zu diesem Profil wechseln"))
+        self.chk_switch.setChecked(True)
+        bl.addWidget(self.chk_switch)
+        r = QHBoxLayout()
+        r.addStretch(1)
+        r.addWidget(button(t("Abbrechen"), self.reject))
+        self.btn_ok = button(t("Anlegen"), self.accept, accent=True)
+        self.btn_ok.setDefault(True)
+        r.addWidget(self.btn_ok)
+        bl.addLayout(r)
+        root.addWidget(box)
+        self.name.textChanged.connect(lambda x: self.btn_ok.setEnabled(bool(x.strip())))
+        self.btn_ok.setEnabled(False)
+
+
 DESC_CSS = """
 a { color: #a9bdff; text-decoration: none; }
 h1, h2 { font-size: 15pt; font-weight: 700; margin: 10px 0 4px 0; }
@@ -1237,7 +1281,22 @@ class MainWindow(QMainWindow):
             tl.addWidget(b)
             self.tab_btns[key] = b
         head.addWidget(tabs, 0, 1, Qt.AlignCenter)
-        side = logo.sizeHint().width()
+        # Rechts: Profil-Umschalter. Wer zwischen Mod-Sets wechselt, soll das von jedem Tab aus sehen.
+        pbox, pl = glass_box(QHBoxLayout, margins=(12, 4, 4, 4), radius=22, tint=14, shadow=False)
+        pl.setSpacing(6)
+        pl.addWidget(label(t("Profil"), muted=True))
+        self.profile_combo = GlassCombo()
+        self.profile_combo.setMinimumWidth(170)
+        self.profile_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.profile_combo.setToolTip(t("Mod-Set wechseln. Workshop-Mods und BepInEx gelten für alle Profile."))
+        self.profile_combo.activated.connect(self._profile_chosen)
+        pl.addWidget(self.profile_combo)
+        self.btn_profiles = prop(button("⋯", self._profile_menu), icon=True)
+        self.btn_profiles.setToolTip(t("Profile verwalten"))
+        pl.addWidget(self.btn_profiles)
+        head.addWidget(pbox, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
+        self._profiles: list[dict] = []
+        side = max(logo.sizeHint().width(), pbox.sizeHint().width())
         for col in (0, 2):
             head.setColumnStretch(col, 1)
             head.setColumnMinimumWidth(col, side)
@@ -1613,6 +1672,7 @@ class MainWindow(QMainWindow):
         self.list.blockSignals(False)
         self._apply_filter()
         QTimer.singleShot(0, lambda: self.list.verticalScrollBar().setValue(scroll))
+        self._refresh_profiles(mods)
         self._refresh_loaders()
         self._load_previews()
         self._check_timer.start()
@@ -1890,6 +1950,8 @@ class MainWindow(QMainWindow):
         own = [m for m in sel if not m["workshop"]]
         ws = [m for m in sel if m["workshop"]]
         idle = not self._busy
+        self.profile_combo.setEnabled(idle)
+        self.btn_profiles.setEnabled(idle)
         self.btn_enable.setEnabled(idle and (any(not m["enabled"] for m in own) or bool(ws)))
         self.btn_disable.setEnabled(idle and (any(m["enabled"] for m in own) or bool(ws)))
         self.btn_remove.setText(t("Abo kündigen…") if ws and not own else t("Löschen"))
@@ -2067,6 +2129,8 @@ class MainWindow(QMainWindow):
         names = "\n".join(f"• {pm.shown_name(m)}" for m in sel[:12])
         if len(sel) > 12:
             names += "\n" + t("… und {n} weitere", n=len(sel) - 12)
+        if len(self._profiles) > 1:
+            names += "\n\n" + t("Gilt für alle Profile. Nur aus diesem Profil raus = Deaktivieren.")
         if not self.ask(t("Wirklich löschen?"), t("Diese Mods werden gelöscht, nicht nur deaktiviert:") + f"\n\n{names}",
                         warn=True):
             return
@@ -2108,6 +2172,150 @@ class MainWindow(QMainWindow):
         if p and p.exists():
             # D-Bus-Aufruf kann einen Moment hängen, wenn der Dateimanager erst startet: nicht im GUI-Thread.
             threading.Thread(target=pm.reveal_path, args=(p,), daemon=True).start()
+
+    # ------------------------------------------------------------------ Profile
+    def _active_profile(self) -> dict | None:
+        return next((p for p in self._profiles if p["active"]), None)
+
+    def _refresh_profiles(self, mods: list[dict] | None = None) -> None:
+        try:
+            self._profiles = prof.list_profiles(mods=mods)
+        except Exception as e:  # noqa: BLE001
+            self._profiles = []
+            self.say(t("Profile nicht lesbar: {e}", e=e))
+        c = self.profile_combo
+        c.blockSignals(True)
+        c.clear()
+        for p in self._profiles:
+            c.addItem(p["name"], p["id"])
+            c.setItemData(c.count() - 1, t("{n} von {total} Mods an", n=p["count"], total=p["total"]),
+                          Qt.ToolTipRole)
+            if p["active"]:
+                c.setCurrentIndex(c.count() - 1)
+        c.blockSignals(False)
+        c.setEnabled(not self._busy)
+
+    def _profile_chosen(self, index: int) -> None:
+        pid = self.profile_combo.itemData(index)
+        cur = self._active_profile()
+        if not pid or (cur and cur["id"] == pid):
+            return
+        self.switch_profile(pid)
+
+    def switch_profile(self, pid: str) -> None:
+        if self._busy:
+            self.say(t("Moment, ich installiere gerade. Danach."))
+            self._refresh_profiles()
+            return
+        if reset.game_running():
+            self._refresh_profiles()
+            QMessageBox.warning(self, t("Profil wechseln"),
+                                t("Paralives läuft noch. Erst das Spiel beenden, dann das Profil wechseln."))
+            return
+        name = next((p["name"] for p in self._profiles if p["id"] == pid), pid)
+
+        def job():
+            with nx._Lock():  # nicht parallel zu einem nxm-Download in einem anderen Prozess
+                return prof.switch(pid, progress=self._progress)
+        self._run(t("Wechsle zu „{name}“ …", name=name), job,
+                  done=lambda r: self._profile_done(r, t("Profil „{name}“ aktiv.", name=name)),
+                  on_error=lambda e: (self._refresh_profiles(), False)[1])
+
+    def _profile_done(self, r: dict | None, head: str) -> str:
+        if not r:
+            return head
+        msg = head + " " + t("{on} Mod(s) aktiviert, {off} deaktiviert.", on=r["enabled"], off=r["disabled"])
+        if r["errors"]:
+            lines = "\n".join(f"• {n}: {e}" for n, e in r["errors"][:15])
+            QTimer.singleShot(0, lambda: QMessageBox.warning(
+                self, t("Profil wechseln"),
+                t("Diese Mods ließen sich nicht umschalten und sind geblieben, wie sie waren:") + f"\n\n{lines}"))
+        return msg
+
+    def _profile_menu(self) -> None:
+        cur = self._active_profile()
+        menu = GlassMenu(self)
+        menu.addAction(t("Neues Profil …")).triggered.connect(self.new_profile)
+        if cur:
+            menu.addAction(t("„{name}“ duplizieren", name=cur["name"])).triggered.connect(
+                lambda: self.duplicate_profile(cur["id"]))
+            menu.addAction(t("„{name}“ umbenennen …", name=cur["name"])).triggered.connect(
+                lambda: self.rename_profile(cur["id"]))
+            dl = menu.addAction(t("„{name}“ löschen …", name=cur["name"]))
+            dl.setEnabled(not cur["main"])
+            if cur["main"]:
+                dl.setToolTip(t("Das Hauptprofil bleibt. Irgendwo muss man ja nach Hause kommen."))
+            dl.triggered.connect(lambda: self.delete_profile(cur["id"]))
+        menu.addSeparator()
+        info = menu.addAction(t("Workshop-Mods und BepInEx gelten für alle Profile."))
+        info.setEnabled(False)
+        menu.exec(self.btn_profiles.mapToGlobal(QPoint(self.btn_profiles.width() - menu.sizeHint().width(),
+                                                       self.btn_profiles.height() + 6)))
+
+    def new_profile(self) -> None:
+        cur = self._active_profile()
+        dlg = ProfileDialog(self, cur["name"] if cur else t("Hauptprofil"))
+        if dlg.exec() != QDialog.Accepted:
+            return
+        name = dlg.name.text()
+        try:
+            pid = prof.create(name, copy_from=cur["id"] if (cur and dlg.rb_copy.isChecked()) else None)
+        except pm.ParamodError as e:
+            QMessageBox.warning(self, t("Neues Profil"), str(e))
+            return
+        self._state_mtime = self._mtime()
+        self._refresh_profiles()
+        if dlg.chk_switch.isChecked():
+            self.switch_profile(pid)
+        else:
+            self.say(t("Profil „{name}“ angelegt.", name=" ".join(name.split())))
+
+    def duplicate_profile(self, pid: str) -> None:
+        try:
+            new = prof.duplicate(pid)
+        except pm.ParamodError as e:
+            QMessageBox.warning(self, t("Profile verwalten"), str(e))
+            return
+        self._state_mtime = self._mtime()
+        self._refresh_profiles()
+        name = next((p["name"] for p in self._profiles if p["id"] == new), new)
+        self.say(t("Profil „{name}“ angelegt.", name=name))
+
+    def rename_profile(self, pid: str) -> None:
+        old = next((p["name"] for p in self._profiles if p["id"] == pid), "")
+        text, ok = QInputDialog.getText(self, t("Profil umbenennen"), t("Neuer Name für „{name}“:", name=old),
+                                        QLineEdit.Normal, old)
+        if not ok or text.strip() == old:
+            return
+        try:
+            new = prof.rename(pid, text)
+        except pm.ParamodError as e:
+            QMessageBox.warning(self, t("Profil umbenennen"), str(e))
+            return
+        self._state_mtime = self._mtime()
+        self._refresh_profiles()
+        self.say(t("Heißt jetzt „{x}“.", x=new))
+
+    def delete_profile(self, pid: str) -> None:
+        p = next((x for x in self._profiles if x["id"] == pid), None)
+        if not p or p["main"] or self._busy:
+            return
+        text = t("Profil „{name}“ löschen? Die Mods selbst bleiben installiert, nur diese Zusammenstellung ist weg.",
+                 name=p["name"])
+        if p["active"]:
+            text += "\n\n" + t("Es ist gerade aktiv, also wechsle ich vorher zum Hauptprofil.")
+            if reset.game_running():
+                QMessageBox.warning(self, t("Profil wechseln"),
+                                    t("Paralives läuft noch. Erst das Spiel beenden, dann das Profil wechseln."))
+                return
+        if not self.ask(t("Profil löschen"), text, warn=True):
+            return
+
+        def job():
+            with nx._Lock():
+                return prof.delete(pid, progress=self._progress)
+        self._run(t("Lösche Profil „{name}“ …", name=p["name"]), job,
+                  done=lambda r: self._profile_done(r, t("Profil „{name}“ gelöscht.", name=p["name"])))
 
     # ------------------------------------------------------------------ Zurücksetzen
     def reset_all(self) -> None:
@@ -2207,7 +2415,10 @@ class MainWindow(QMainWindow):
                 lines = "\n".join(f"• {name}: {why}" for name, why in r["skipped"][:15])
                 QTimer.singleShot(0, lambda: QMessageBox.information(
                     self, t("Backup eingespielt"), t("Übersprungen:") + f"\n{lines}"))
-            return t("Eingespielt: {n} Mods, {s} übersprungen.", n=len(r["restored"]), s=len(r["skipped"]))
+            msg = t("Eingespielt: {n} Mods, {s} übersprungen.", n=len(r["restored"]), s=len(r["skipped"]))
+            if r.get("profiles"):
+                msg += " " + t("{n} Profil(e) dazu.", n=r["profiles"])
+            return msg
         self._run(t("Spiele Backup ein …"), job, done=done)
 
     def unsubscribe(self, items: list[dict]) -> None:

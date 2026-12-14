@@ -42,6 +42,28 @@ welchem Tab. Läuft exakt wie „＋ Mod installieren“: über die Warteschlang
 Nachfrage, falls die Mod schon da ist. Mehrere auf einmal gehen auch. Rar/7z kann paramod nicht auspacken,
 die landen als Fehler unter „Downloads“.
 
+## Profile
+Oben rechts sitzt der Profil-Umschalter, von jedem Tab aus erreichbar. Daneben „⋯“: **Neues Profil**
+(leer = alle Mods aus, oder die Mods des aktiven Profils übernehmen, auf Wunsch gleich wechseln),
+**Duplizieren**, **Umbenennen**, **Löschen**. Das Hauptprofil lässt sich umbenennen, aber nicht löschen.
+
+So funktioniert's, damit nichts verloren geht:
+- Jede Mod ist nur **einmal** installiert. Ein Profil merkt sich bloß, welche Mods an sind. Wechseln heißt:
+  was im Zielprofil aus ist, wandert auf paramods Parkplatz (genau wie „Deaktivieren“), was dort an ist,
+  kommt zurück. Gelöscht wird dabei nie etwas, und Updates gelten automatisch für alle Profile.
+- Was du im Mods-Tab an- oder ausschaltest, gehört zum aktiven Profil und wird beim Wechsel gemerkt.
+- **Neu installierte Mods** sind nur im aktiven Profil an. Wer im Profil „Test“ neue Mods ausprobiert, hat
+  sie im Hauptprofil also nicht drin, bis er sie dort selbst einschaltet.
+- Gilt für alle Profile: **Workshop-Mods** (schaltet Steam bzw. das Spiel, nicht paramod), **BepInEx** samt
+  Configuration Manager, Spielstände. Script-Mods und Framework-Mods (BepInEx-Plugins) wechseln dagegen mit.
+- **Löschen** einer Mod löscht sie für alle Profile (der Dialog sagt das auch). Nur aus einem Profil raus =
+  dort deaktivieren.
+- Läuft Paralives, verweigert paramod den Wechsel. Klappt eine einzelne Mod nicht (z. B. Name schon belegt),
+  bleibt sie, wie sie war, und paramod sagt, welche.
+- Gespeichert in `~/.local/share/paramod/state.json` (`profiles`), wandert mit ins Backup. Beim Einspielen
+  kommen nur Profile dazu, die es hier noch nicht gibt.
+- Die Tkinter-Notlösung kennt keine Profile; dort und im Terminal geht `paramod profile …`.
+
 ## Mods-Tab
 - **Mehrere auf einmal:** „Auswählen“ macht Häkchen sichtbar, ein Klick hakt an/ab, unten gibt's „Alle“,
   Aktivieren, Deaktivieren und Löschen. Ohne den Modus geht's wie gewohnt mit Strg/Shift. `Esc` beendet ihn.
@@ -93,6 +115,10 @@ Kein Bild? Dann gibt's eine Farbfläche mit Anfangsbuchstaben. Heruntergeladene 
 ![Mods als Kacheln, mehrere ausgewählt (Beispieldaten)](screenshot-mods-tiles.png)
 
 ![Konflikte (Beispieldaten)](screenshot-conflicts.png)
+
+![Profile: Umschalter oben rechts (Beispieldaten)](screenshot-profiles.png)
+
+![Profile verwalten (Beispieldaten)](screenshot-profiles-menu.png)
 
 ![Stöbern (Beispieldaten)](screenshot-browse.png)
 

@@ -51,6 +51,67 @@ def t(text: str, **kw) -> str:
 
 # Deutsch → Englisch. Der Ton bleibt gleich genervt, nur eben auf Englisch.
 EN: dict[str, str] = {
+    # Profile (v0.11.0)
+    "Hauptprofil": "Main profile",
+    "Profil": "Profile",
+    "Profile verwalten": "Manage profiles",
+    "Profil wechseln": "Switch profile",
+    "Profil löschen": "Delete profile",
+    "Profil umbenennen": "Rename profile",
+    "Neues Profil": "New profile",
+    "Neues Profil …": "New profile …",
+    "Anlegen": "Create",
+    "„{name}“ duplizieren": "Duplicate “{name}”",
+    "„{name}“ umbenennen …": "Rename “{name}” …",
+    "„{name}“ löschen …": "Delete “{name}” …",
+    "{name} (Kopie)": "{name} (copy)",
+    "{name} (Kopie {n})": "{name} (copy {n})",
+    "Mod-Set wechseln. Workshop-Mods und BepInEx gelten für alle Profile.":
+        "Switch mod set. Workshop mods and BepInEx apply to all profiles.",
+    "Workshop-Mods und BepInEx gelten für alle Profile.": "Workshop mods and BepInEx apply to all profiles.",
+    "Ein Profil merkt sich, welche Mods an sind. Installiert ist jede Mod nur einmal, Updates gelten für alle Profile.":
+        "A profile remembers which mods are on. Each mod is installed only once, updates apply to all profiles.",
+    "Name, z. B. „Test“ oder „Nur Möbel“": "Name, e.g. “Test” or “Furniture only”",
+    "Leer starten (alle Mods aus), gut zum Testen neuer Mods": "Start empty (all mods off), good for testing new mods",
+    "Mods von „{name}“ übernehmen": "Take over the mods of “{name}”",
+    "Gleich zu diesem Profil wechseln": "Switch to this profile right away",
+    "Neuer Name für „{name}“:": "New name for “{name}”:",
+    "Ein Profil braucht einen Namen. Auch wenn's nur „Test“ ist.": "A profile needs a name. Even if it's just “Test”.",
+    "Ein Profil „{name}“ gibt's schon.": "A profile “{name}” already exists.",
+    "Profil „{name}“ kenne ich nicht.": "Never heard of a profile “{name}”.",
+    "Das Hauptprofil bleibt. Irgendwo muss man ja nach Hause kommen.":
+        "The main profile stays. You need somewhere to come home to.",
+    "Paralives läuft noch. Erst das Spiel beenden, dann das Profil wechseln.":
+        "Paralives is still running. Quit the game first, then switch profiles.",
+    "Wechsle zu „{name}“ …": "Switching to “{name}” …",
+    "Profil „{name}“ aktiv.": "Profile “{name}” active.",
+    "Profil „{name}“ angelegt.": "Profile “{name}” created.",
+    "Profil „{name}“ gelöscht.": "Profile “{name}” deleted.",
+    "Lösche Profil „{name}“ …": "Deleting profile “{name}” …",
+    "{on} Mod(s) aktiviert, {off} deaktiviert.": "{on} mod(s) enabled, {off} disabled.",
+    "Diese Mods ließen sich nicht umschalten und sind geblieben, wie sie waren:":
+        "These mods couldn't be switched and stayed as they were:",
+    "Profil „{name}“ löschen? Die Mods selbst bleiben installiert, nur diese Zusammenstellung ist weg.":
+        "Delete profile “{name}”? The mods themselves stay installed, only this selection is gone.",
+    "Es ist gerade aktiv, also wechsle ich vorher zum Hauptprofil.":
+        "It's active right now, so I'll switch to the main profile first.",
+    "Gilt für alle Profile. Nur aus diesem Profil raus = Deaktivieren.":
+        "Applies to all profiles. To drop it from this profile only, disable it instead.",
+    "Profile nicht lesbar: {e}": "Couldn't read profiles: {e}",
+    "{n} von {total} Mods an": "{n} of {total} mods on",
+    "({n} von {total} Mods an)": "({n} of {total} mods on)",
+    "{n} Profil(e) dazu.": "{n} profile(s) added.",
+    "Profile: mehrere Mod-Sets anlegen und umschalten": "Profiles: create several mod sets and switch between them",
+    "Profile anzeigen": "List profiles",
+    "Neues Profil (leer, alle Mods aus)": "New profile (empty, all mods off)",
+    "Mod-Set des aktiven Profils übernehmen": "copy the mod set of the active profile",
+    "gleich zum neuen Profil wechseln": "switch to the new profile right away",
+    "Zu einem Profil wechseln": "Switch to a profile",
+    "Profil kopieren": "Copy a profile",
+    "Profil löschen (Mods bleiben)": "Delete a profile (mods stay)",
+    "Aktiv: {name}": "Active: {name}",
+    "Ist schon aktiv.": "Already active.",
+    "Profil gelöscht. Die Mods sind noch da.": "Profile deleted. The mods are still there.",
     # Drag & Drop, Mod-Details im Stöbern (v0.9.0)
     "Loslassen zum Installieren\nZips, .paralives-Dateien und Mod-Ordner":
         "Drop to install\nZips, .paralives files and mod folders",

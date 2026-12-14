@@ -5,6 +5,8 @@ Aufbau der Zip:
                         state.json (Nexus-/CurseForge-IDs, Version, Quelle …), damit Updates nach dem
                         Einspielen weiter funktionieren. Dazu "ignored_problems": ignorierte Konflikte
                         (Fingerabdrücke, siehe paramod_check), damit sie nach dem Einspielen ignoriert bleiben.
+                        Und "profiles": die Profile mit ihren Mod-Sets (siehe paramod_profiles). Beim
+                        Einspielen kommen nur Profile dazu, die es hier noch nicht gibt.
   data/<Name>/…         Die Dateien der Mod. Bei Framework-Mods: data/<Name>/game/… (Spielordner) und
                         data/<Name>/mods/… (Einträge im Mods-Ordner).
 
@@ -74,6 +76,8 @@ def export_backup(target: str | Path, mods_dir: Path | None = None, game_dir: Pa
     target = Path(target).expanduser()
     if target.suffix.lower() != ".zip":
         target = target.with_name(target.name + ".zip")
+    import paramod_profiles as prof
+    profiles = prof.export_data(mods_dir, game_dir)  # vorher: aktuelles An/Aus ins aktive Profil
     state = pm.load_state()
     mods = pm.list_mods(mods_dir, game_dir)
     entries, plan = [], []
@@ -101,7 +105,7 @@ def export_backup(target: str | Path, mods_dir: Path | None = None, game_dir: Pa
     total = sum(src.stat().st_size for src, _ in plan) or 1
     manifest = {"app": "paramod", "format": FORMAT, "version": pm.__version__,
                 "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "mods": entries,
-                "ignored_problems": state.get("ignored_problems") or {}}
+                "ignored_problems": state.get("ignored_problems") or {}, "profiles": profiles}
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
     done = 0
@@ -226,9 +230,11 @@ def import_backup(source: str | Path, overwrite: bool = False, mods_dir: Path | 
             if isinstance(k, str) and isinstance(v, dict):
                 mine.setdefault(k, v)
         pm.save_state(state)
+    import paramod_profiles as prof
+    profiles = prof.import_data(manifest.get("profiles"))
     if progress:
         progress(1, 1)
-    return {"restored": restored, "skipped": skipped, "labels": labels}
+    return {"restored": restored, "skipped": skipped, "labels": labels, "profiles": profiles}
 
 
 def _restore(name: str, kind: str, enabled: bool, e: dict, data: Path,

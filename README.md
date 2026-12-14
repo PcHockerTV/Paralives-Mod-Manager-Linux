@@ -3,7 +3,7 @@
 > **English summary:** `paramod` is an open-source, Linux-first mod manager for
 > [Paralives](https://store.steampowered.com/app/1118520/Paralives/) running via Steam/Proton.
 > It finds the mod folder inside the Proton prefix, installs/enables/disables/removes mods (one or many at once,
-> with search, list/tile view, custom display names, conflict checks, zip backups and a full reset that never touches your saves), installs
+> with search, list/tile view, custom display names, switchable mod profiles, conflict checks, zip backups and a full reset that never touches your saves), installs
 > BepInEx 5 and the BepInEx Configuration Manager from their official GitHub releases, and comes with a
 > Qt GUI (PySide6) with mod preview images (Tkinter fallback). It checks for mod updates via the official
 > **Nexus Mods** and **CurseForge** APIs, handles Nexus "Mod Manager Download" (`nxm://`) links on Linux
@@ -41,7 +41,9 @@ Paralives läuft unter Linux nur über Proton, und die Mods liegen irgendwo tief
 - **Konflikte finden:** doppelte Mods, fehlendes BepInEx, leere/kaputte Ordner, gleiche Dateien in mehreren
   Mods, veraltete Mods, Fehler aus dem BepInEx-Log. Harmloses lässt sich ignorieren (kommt
   wieder, sobald es sich ändert). Und eine ehrliche Liste, was sich nicht erkennen lässt.
-- **Backup:** alle Mods samt eigenen Namen und Quelle (Nexus/CurseForge) als Zip sichern und wieder einspielen.
+- **Profile:** Hauptprofil plus beliebig viele eigene Mod-Sets (z. B. „Test“ für neue Mods), oben rechts
+  umschalten. Jede Mod ist nur einmal installiert, das Profil merkt sich nur, was an ist. Nichts wird gelöscht.
+- **Backup:** alle Mods samt eigenen Namen, Quelle (Nexus/CurseForge) und Profilen als Zip sichern und wieder einspielen.
 - **Alles zurücksetzen** (Einstellungen oder `paramod reset`): Mods, Script-Mods, BepInEx samt Configuration Manager und Caches löschen, um bei null anzufangen. Zeigt vorher die komplette Liste, bietet ein Backup an und lässt Spielstände, Workshop-Abos und API-Keys in Ruhe.
 - **Script-Mods & BepInEx:** erkennt Script-Mods und Frameworks, holt BepInEx 5 automatisch dazu und
   installiert auf Wunsch den Configuration Manager. Mehr in [docs/bepinex.md](docs/bepinex.md).
