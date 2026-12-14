@@ -32,9 +32,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
 
-__version__ = "0.11.1"
+__version__ = "0.12.0"
+
+log = plog.get("core")
 
 APP_ID = "1118520"
 LOCALLOW = Path("pfx/drive_c/users/steamuser/AppData/LocalLow/Paralives")
@@ -233,8 +237,8 @@ def workshop_titles(ids: list[str], refresh: bool = False) -> dict[str, str]:
                     cache[str(d["publishedfileid"])] = d["title"]
                 previews[str(d["publishedfileid"])] = d.get("preview_url") or ""
             save_state(state)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            log.warning("Steam-Workshop-Titel nicht geladen (%d Items): %s: %s", len(missing), type(e).__name__, e)
     return {i: cache[i] for i in ids if i in cache}
 
 
@@ -343,6 +347,8 @@ def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: s
         filename = urllib.parse.unquote(urllib.parse.urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
     filename = Path(filename).name or "download.bin"  # nie aus dem Ordner ausbrechen
     target = dest_dir / filename
+    log.info("Download startet: %s", url)
+    t0 = time.monotonic()
     with urllib.request.urlopen(req, timeout=60) as r, open(target.with_suffix(".part"), "wb") as fh:
         total = int(r.headers.get("Content-Length") or 0)
         done = 0
@@ -352,6 +358,7 @@ def download(url: str, dest_dir: Path = DOWNLOAD_DIR, progress=None, filename: s
             if progress:
                 progress(done, total)
     target.with_suffix(".part").replace(target)
+    log.info("Download fertig: %s (%d Bytes, %.1f s)", target.name, done, time.monotonic() - t0)
     return target
 
 
@@ -368,6 +375,7 @@ def _remove_path(p: Path) -> None:
         p.unlink()
 
 
+@traced("Mod installieren", "source", "name", "kind", "force")
 def install_mod(source: str | Path, mods_dir: Path | None = None, game_dir: Path | None = None,
                 name: str | None = None, version: str | None = None, update_url: str | None = None,
                 force: bool = False, keep_name: bool = False, kind: str | None = None,
@@ -543,6 +551,7 @@ def _set_framework_enabled(name: str, meta: dict, state: dict, enabled: bool,
     meta["enabled"] = enabled
 
 
+@traced("Mod an/aus", "name", "enabled")
 def set_enabled(name: str, enabled: bool, mods_dir: Path | None = None,
                 game_dir: Path | None = None, kind: str | None = None) -> None:
     if name.startswith("workshop:"):
@@ -598,6 +607,7 @@ def _remove(name: str, state: dict, mods_dir: Path | None = None, game_dir: Path
     state["mods"].pop(name, None)
 
 
+@traced("Mod löschen", "name", "kind")
 def remove_mod(name: str, mods_dir: Path | None = None, game_dir: Path | None = None,
                kind: str | None = None) -> None:
     """Mod löschen – egal ob sie im Mods-Ordner, in BepInEx/plugins oder verteilt im Spielordner liegt.
@@ -794,11 +804,13 @@ def loader_latest(key: str) -> tuple[str, str]:
             for a in rel.get("assets", []):
                 if info["asset"](a["name"]):
                     return tag, a["browser_download_url"]
-    except Exception:  # noqa: BLE001 – Netz weg/Rate-Limit: dann eben Fallback
-        pass
+    except Exception as e:  # noqa: BLE001 – Netz weg/Rate-Limit: dann eben Fallback
+        log.warning("GitHub-Releases für %s nicht abrufbar, nehme Fallback-Version: %s: %s",
+                    key, type(e).__name__, e)
     return info["fallback"]
 
 
+@traced("Loader-Zip entpacken", "key", "archive", "version")
 def install_loader_zip(key: str, archive: Path, game_dir: Path | None = None,
                        version: str | None = None) -> list[str]:
     """Loader-Zip in den Spielordner mergen und die geschriebenen Dateien merken."""
@@ -818,6 +830,7 @@ def install_loader_zip(key: str, archive: Path, game_dir: Path | None = None,
     return files
 
 
+@traced("Loader installieren", "key")
 def install_loader(key: str, game_dir: Path | None = None, progress=None) -> str:
     """Loader von GitHub laden und installieren, fehlende Voraussetzungen gleich mit."""
     gd = ensure_game_dir(game_dir)
@@ -866,6 +879,7 @@ def _remove_files(game_dir: Path, files: list[str], keep: set[str] = frozenset()
     _prune_empty_dirs(game_dir, files, keep)
 
 
+@traced("Loader entfernen", "key")
 def uninstall_loader(key: str, game_dir: Path | None = None) -> None:
     """Nur die Dateien löschen, die der Loader selbst mitgebracht hat. Plugins/Configs bleiben."""
     gd = ensure_game_dir(game_dir)
@@ -1069,6 +1083,12 @@ def main(argv=None) -> None:
     rsp.add_argument("--yes", action="store_true", help=t("wirklich löschen (ohne: nur anzeigen)"))
     rsp.add_argument("--backup", help=t("vorher alle Mods in diese Zip sichern"))
     sub.add_parser("where", help=t("Erkannte Pfade anzeigen"))
+    lgp = sub.add_parser("log", help=t("Logdatei anzeigen, öffnen oder als Bug-Report ausgeben"))
+    lgp.add_argument("-n", "--lines", type=int, default=40, help=t("so viele Zeilen vom Ende zeigen"))
+    lgp.add_argument("--report", action="store_true",
+                     help=t("Bericht für Bug-Reports ausgeben (System, Version, Log-Ende, Keys geschwärzt)"))
+    lgp.add_argument("--open", action="store_true", help=t("Logdatei im Standard-Editor öffnen"))
+    lgp.add_argument("--path", action="store_true", help=t("nur den Pfad der Logdatei ausgeben"))
     gp = sub.add_parser("gui", help=t("Grafische Oberfläche starten"))
     gp.add_argument("--tk", action="store_true", help=t("schlichte Tkinter-Oberfläche statt Qt erzwingen"))
 
@@ -1083,10 +1103,26 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
     md = Path(args.mods_dir).expanduser() if args.mods_dir else None
     gd = Path(args.game_dir).expanduser() if args.game_dir else None
+    if args.cmd != "log":  # „paramod log“ soll das Log lesen, nicht selbst vollschreiben
+        plog.setup(args.cmd, __version__)
+        # Nur Befehl + Unterbefehl, nie die Argumente: „paramod nexus key <KEY>“ gehört nicht ins Log.
+        subcmd = next((getattr(args, a) for a in ("bcmd", "pcmd", "ncmd", "ccmd", "wcmd", "lcmd")
+                       if getattr(args, a, None)), "")
+        log.info("Befehl: paramod %s", f"{args.cmd} {subcmd}".strip())
     try:
         _run(args, md, gd)
     except ParamodError as e:
+        plog.log_error(e, f"paramod {args.cmd}")
         sys.exit(t("Fehler: {e}", e=e))
+    except KeyboardInterrupt:
+        log.info("Abgebrochen (Strg+C)")
+        sys.exit(130)
+    except Exception as e:  # noqa: BLE001 – echter Bug: Traceback ins Log UND aufs Terminal
+        plog.log_error(e, f"paramod {args.cmd}")
+        import traceback
+        traceback.print_exc()
+        sys.exit(t("\nDas war ein Bug, kein Feature. Details stehen im Log: {path}\n"
+                   "Für einen Bug-Report: paramod log --report", path=plog.LOG_FILE))
 
 
 def _run(args, md, gd) -> None:
@@ -1201,6 +1237,9 @@ def _run(args, md, gd) -> None:
         print(t("Spielordner:  {x0}", x0=gd or find_game_dir() or t('(nicht gefunden)')))
         print(t("Deaktiviert:  {DISABLED_DIR}", DISABLED_DIR=DISABLED_DIR))
         print(t("State-Datei:  {STATE_FILE}", STATE_FILE=STATE_FILE))
+        print(t("Logdatei:     {path}", path=plog.LOG_FILE))
+    elif args.cmd == "log":
+        _run_log(args)
     elif args.cmd == "gui":
         # Erst die Qt-Oberfläche (Glas-Look, Vorschaubilder). Ohne PySide6 die alte Tkinter-GUI.
         if not args.tk and os.environ.get("PARAMOD_GUI", "").lower() != "tk":
@@ -1276,6 +1315,21 @@ def _run(args, md, gd) -> None:
         elif args.lcmd == "uninstall":
             uninstall_loader(args.key, gd)
             print(t("{x0} entfernt (Plugins und Configs bleiben liegen).", x0=LOADERS[args.key]['title']))
+
+
+def _run_log(args) -> None:
+    if args.path:
+        print(plog.LOG_FILE)
+    elif args.report:
+        print(plog.report())
+    elif not plog.LOG_FILE.exists():
+        print(t("Noch kein Log da ({path}). Glückwunsch, offenbar ist noch nichts passiert.", path=plog.LOG_FILE))
+    elif args.open:
+        open_url(str(plog.LOG_FILE))
+    else:
+        print(t("Logdatei: {path}", path=plog.LOG_FILE))
+        print("\n".join(plog.tail(max(1, args.lines))))
+        print(t("\nFür einen Bug-Report: paramod log --report (Keys und Home-Pfad sind geschwärzt)."))
 
 
 def _run_profile(args, md, gd) -> None:

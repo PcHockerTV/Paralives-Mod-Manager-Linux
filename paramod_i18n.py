@@ -51,6 +51,38 @@ def t(text: str, **kw) -> str:
 
 # Deutsch → Englisch. Der Ton bleibt gleich genervt, nur eben auf Englisch.
 EN: dict[str, str] = {
+    # Logging & Fehlersuche (v0.12.0)
+    "\nDas war ein Bug, kein Feature. Details stehen im Log: {path}\nFür einen Bug-Report: paramod log --report":
+        "\nThat was a bug, not a feature. Details are in the log: {path}\nFor a bug report: paramod log --report",
+    "\nFür einen Bug-Report: paramod log --report (Keys und Home-Pfad sind geschwärzt).":
+        "\nFor a bug report: paramod log --report (keys and home path are redacted).",
+    "Bericht für Bug-Reports ausgeben (System, Version, Log-Ende, Keys geschwärzt)":
+        "Print a bug report (system, version, end of log, keys redacted)",
+    "Das sieht nach einem Bug aus. Details im Log: {path}\nFür einen Bug-Report: paramod log --report":
+        "Looks like a bug. Details in the log: {path}\nFor a bug report: paramod log --report",
+    "Das sieht nach einem Bug in paramod aus, nicht nach deinem Fehler. Details stehen im Log:\n{path}":
+        "Looks like a bug in paramod, not your fault. Details are in the log:\n{path}",
+    "Fehler melden": "Report bug",
+    "Fehlerbericht ist in der Zwischenablage, GitHub öffnet sich. Einfügen, kurz beschreiben, fertig.":
+        "Bug report copied, GitHub is opening. Paste it, describe what happened, done.",
+    "Fehlerbericht ist in der Zwischenablage. Keys sind geschwärzt, kurz drüberschauen schadet trotzdem nicht.":
+        "Bug report copied. Keys are redacted, a quick look before posting still doesn't hurt.",
+    "Fehlerbericht kopieren": "Copy bug report",
+    "Fehlersuche": "Troubleshooting",
+    "Log-Ordner öffnen": "Open log folder",
+    "Logdatei anzeigen, öffnen oder als Bug-Report ausgeben": "Show or open the log file, or print a bug report",
+    "Logdatei im Standard-Editor öffnen": "Open the log file in the default editor",
+    "Logdatei:     {path}": "Log file:     {path}",
+    "Logdatei: {path}": "Log file: {path}",
+    "Noch kein Log da ({path}). Glückwunsch, offenbar ist noch nichts passiert.":
+        "No log yet ({path}). Congratulations, apparently nothing has happened.",
+    "Noch kein Log da. Offenbar ist noch nichts passiert.": "No log yet. Apparently nothing has happened.",
+    "nur den Pfad der Logdatei ausgeben": "only print the path of the log file",
+    "so viele Zeilen vom Ende zeigen": "show this many lines from the end",
+    "paramod schreibt mit, was es tut und was schiefgeht: {path} (rotiert bei 1 MB). API-Keys, Link-Schlüssel und dein Home-Pfad werden geschwärzt. Für einen Bug-Report „Fehlerbericht kopieren“ und ins GitHub-Issue einfügen. Kurz drüberschauen schadet nie.":
+        "paramod writes down what it does and what goes wrong: {path} (rotates at 1 MB). API keys, link keys "
+        "and your home path are redacted. For a bug report, hit “Copy bug report” and paste it into a GitHub "
+        "issue. A quick look before posting never hurts.",
     # Profile (v0.11.0)
     "Hauptprofil": "Main profile",
     "Profil": "Profile",

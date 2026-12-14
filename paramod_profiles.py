@@ -24,7 +24,11 @@ import time
 from pathlib import Path
 
 import paramod as pm
+import paramod_log as plog
 from paramod_i18n import t
+from paramod_log import traced
+
+_log = plog.get("profiles")
 
 MAIN = "main"
 MAX_NAME = 60
@@ -155,6 +159,7 @@ def preview_switch(pid: str, mods_dir: Path | None = None, game_dir: Path | None
 
 # --------------------------------------------------------------------------- Ändern
 
+@traced("Profil anlegen", "name", "copy_from")
 def create(name: str, copy_from: str | None = None, mods_dir: Path | None = None,
            game_dir: Path | None = None) -> str:
     """Neues Profil. copy_from=None: leer (alle Mods aus), sonst Mod-Set dieses Profils übernehmen.
@@ -173,6 +178,7 @@ def create(name: str, copy_from: str | None = None, mods_dir: Path | None = None
     return pid
 
 
+@traced("Profil duplizieren", "pid", "name")
 def duplicate(pid: str, name: str | None = None, mods_dir: Path | None = None,
               game_dir: Path | None = None) -> str:
     state = pm.load_state()
@@ -188,6 +194,7 @@ def duplicate(pid: str, name: str | None = None, mods_dir: Path | None = None,
     return create(name, copy_from=pid, mods_dir=mods_dir, game_dir=game_dir)
 
 
+@traced("Profil umbenennen", "pid", "name")
 def rename(pid: str, name: str) -> str:
     name = _clean_name(name)
     state = pm.load_state()
@@ -200,6 +207,7 @@ def rename(pid: str, name: str) -> str:
     return name
 
 
+@traced("Profil löschen", "pid")
 def delete(pid: str, mods_dir: Path | None = None, game_dir: Path | None = None, progress=None) -> dict | None:
     """Profil löschen. Die Mods selbst bleiben (gehören allen Profilen). Hauptprofil geht nicht.
     Ist es gerade aktiv, wird vorher zum Hauptprofil gewechselt; dann kommt dessen Ergebnis zurück."""
@@ -218,6 +226,7 @@ def delete(pid: str, mods_dir: Path | None = None, game_dir: Path | None = None,
     return result
 
 
+@traced("Profil wechseln", "pid")
 def switch(pid: str, mods_dir: Path | None = None, game_dir: Path | None = None, progress=None) -> dict:
     """Zu Profil pid wechseln. Ergebnis: {"enabled": n, "disabled": n, "errors": [(name, fehler)]}.
     Erst wird alles ausgeschaltet, was weg soll, dann eingeschaltet, was rein soll. Fehler halten den

@@ -124,6 +124,14 @@ WINEDLLOVERRIDES="winhttp=n,b" %command%
 
 ## Mitmachen
 Bugs, falsche Pfade, kaputte Mods: bitte als [Issue](https://github.com/PcHockerTV/Paralives-Mod-Manager-Linux/issues) melden.
+Am schnellsten geht's mit dem Fehlerbericht: in der Oberfläche **Einstellungen → Fehlersuche → „Fehler melden“**
+(kopiert den Bericht und öffnet GitHub), auf der Kommandozeile `paramod log --report`. Der Bericht enthält
+Version, System und das Ende der Logdatei (`~/.local/state/paramod/paramod.log`). API-Keys, Link-Schlüssel
+und dein Home-Pfad sind geschwärzt. Das Log bleibt auf deinem Rechner, paramod schickt nichts von selbst weg.
+
+*English:* Settings → Troubleshooting → “Report bug” (or `paramod log --report`) copies a bug report with
+version, system info and the end of the local log file. Keys and your home path are redacted. Nothing is
+sent anywhere automatically.
 
 ## Lizenz
 [MIT](LICENSE)

@@ -22,6 +22,9 @@ import urllib.request
 from pathlib import Path
 
 import paramod as pm
+import paramod_log as plog
+
+_log = plog.get("previews")
 
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "paramod" / "previews"
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp")
@@ -87,7 +90,8 @@ def _cached_download(url: str) -> Path | None:
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             data = r.read(MAX_BYTES + 1)
-    except Exception:  # noqa: BLE001 - kein Bild ist kein Weltuntergang
+    except Exception as e:  # noqa: BLE001 - kein Bild ist kein Weltuntergang
+        _log.debug("Vorschaubild nicht geladen (%s): %s: %s", url, type(e).__name__, e)
         return None
     if not data or len(data) > MAX_BYTES:
         return None
@@ -108,7 +112,8 @@ def nexus_picture_url(m: dict) -> str | None:
         return None
     try:
         url = nx.mod_info(int(nxm["mod_id"])).get("picture_url") or ""
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        _log.debug("Nexus-Bild-URL für %s nicht geholt: %s: %s", m.get("name"), type(e).__name__, e)
         return None
     nx._set_nexus(m["name"], picture_url=url)
     return url or None

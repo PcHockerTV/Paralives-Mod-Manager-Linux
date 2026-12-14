@@ -24,8 +24,8 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThreadPool, QTimer,
-                            QUrl, Signal)
+from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool,
+                            QTimer, QUrl, QtMsgType, Signal, qInstallMessageHandler)
 from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient, QTextDocument)
@@ -50,6 +50,9 @@ import paramod_profiles as prof  # noqa: E402
 import paramod_reset as reset  # noqa: E402
 from paramod_i18n import t  # noqa: E402
 import paramod_i18n as i18n  # noqa: E402
+import paramod_log as plog  # noqa: E402
+
+_log = plog.get("gui")
 
 KIND_LABEL = {"mod": "Mod", "plugin": "Script (BepInEx)", "framework": "Framework",
               "workshop": "Workshop"}
@@ -155,6 +158,39 @@ QComboBox QAbstractItemView::item:selected { background: rgba(124,156,255,120); 
 def open_path(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# =========================================================================== Fehlersuche
+def copy_report() -> None:
+    """Bericht für Bug-Reports (Version, System, Log-Ende, Keys geschwärzt) in die Zwischenablage."""
+    QGuiApplication.clipboard().setText(plog.report())
+
+
+def report_bug() -> None:
+    copy_report()
+    pm.open_url(plog.ISSUES_URL)
+
+
+def bug_box(parent, title: str, text: str) -> None:
+    """Fehlermeldung für echte Bugs: mit Weg zum Log und Knöpfen für den Bug-Report."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Critical)
+    box.setWindowTitle(title)
+    box.setText(text)
+    box.setInformativeText(t("Das sieht nach einem Bug in paramod aus, nicht nach deinem Fehler. "
+                             "Details stehen im Log:\n{path}", path=plog.LOG_FILE))
+    copy = box.addButton(t("Fehlerbericht kopieren"), QMessageBox.ActionRole)
+    report = box.addButton(t("Fehler melden"), QMessageBox.ActionRole)
+    box.addButton(QMessageBox.Close)
+    box.exec()
+    if box.clickedButton() is copy:
+        copy_report()
+    elif box.clickedButton() is report:
+        report_bug()
+
+
+def _job_name(fn) -> str:
+    return getattr(fn, "__qualname__", None) or type(fn).__name__
 
 
 def prop(w: QWidget, **kv) -> QWidget:
@@ -448,6 +484,7 @@ class BgJob(QRunnable):
         try:
             self.bridge.bg.emit(self.callback, self.fn(), None)
         except Exception as e:  # noqa: BLE001
+            plog.log_error(e, f"Hintergrund-Job {_job_name(self.fn)}", _log)
             self.bridge.bg.emit(self.callback, None, e)
 
 
@@ -473,6 +510,7 @@ class Job(QRunnable):
         try:
             self.bridge.finished.emit(self.fn(), None, self.callbacks)
         except Exception as e:  # noqa: BLE001
+            plog.log_error(e, f"Job {_job_name(self.fn)}", _log)
             self.bridge.finished.emit(None, e, self.callbacks)
 
 
@@ -486,13 +524,14 @@ class PreviewJob(QRunnable):
         if ws:
             try:  # Titel + Vorschau-URLs aller Workshop-Items in EINER Anfrage
                 pm.workshop_titles(ws)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as e:  # noqa: BLE001
+                _log.debug("Workshop-Titel: %s: %s", type(e).__name__, e)
         for m in self.mods:
             try:
                 with nx._Lock():  # schreibt evtl. picture_url in state.json
                     path = pv.find_preview(m)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                _log.debug("Vorschau für %s: %s: %s", m.get("name"), type(e).__name__, e)
                 path = None
             self.bridge.preview.emit(m["name"], str(path or ""))
 
@@ -3516,6 +3555,24 @@ class MainWindow(QMainWindow):
         al.addWidget(txt)
         lay.addWidget(a)
 
+        fs, fsl = glass_box()
+        fsl.addWidget(label(t("Fehlersuche"), h2=True))
+        txt = label(t("paramod schreibt mit, was es tut und was schiefgeht: {path} (rotiert bei 1 MB). "
+                      "API-Keys, Link-Schlüssel und dein Home-Pfad werden geschwärzt. Für einen Bug-Report "
+                      "„Fehlerbericht kopieren“ und ins GitHub-Issue einfügen. Kurz drüberschauen schadet nie.",
+                      path=plog.LOG_FILE), muted=True)
+        txt.setWordWrap(True)
+        txt.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        fsl.addWidget(txt)
+        r = QHBoxLayout()
+        r.addStretch(1)
+        r.addWidget(button(t("Log öffnen"), self._open_log))
+        r.addWidget(button(t("Log-Ordner öffnen"), lambda: open_path(plog.LOG_DIR)))
+        r.addWidget(button(t("Fehlerbericht kopieren"), self._copy_report))
+        r.addWidget(button(t("Fehler melden"), self._report_bug, accent=True))
+        fsl.addLayout(r)
+        lay.addWidget(fs)
+
         rs, rsl = glass_box()
         rsl.addWidget(label(t("Alles zurücksetzen"), h2=True))
         txt = label(t("Wenn gar nichts mehr geht: alle Mods, Script-Mods, Loader (BepInEx, Configuration "
@@ -3544,6 +3601,20 @@ class MainWindow(QMainWindow):
         lay.addWidget(i)
         lay.addStretch(1)
         return area
+
+    def _open_log(self) -> None:
+        if plog.LOG_FILE.exists():
+            pm.open_url(str(plog.LOG_FILE))
+        else:
+            self.say(t("Noch kein Log da. Offenbar ist noch nichts passiert."))
+
+    def _copy_report(self) -> None:
+        copy_report()
+        self.say(t("Fehlerbericht ist in der Zwischenablage. Keys sind geschwärzt, kurz drüberschauen schadet trotzdem nicht."))
+
+    def _report_bug(self) -> None:
+        report_bug()
+        self.say(t("Fehlerbericht ist in der Zwischenablage, GitHub öffnet sich. Einfügen, kurz beschreiben, fertig."))
 
     def _set_see_through(self, on: bool) -> None:
         state = pm.load_state()
@@ -3712,7 +3783,10 @@ class MainWindow(QMainWindow):
             self.refresh()
             if not (on_error and on_error(error)):
                 self.say(t("Fehler: {e}", e=error))
-                QMessageBox.critical(self, t("Hat nicht geklappt"), str(error))
+                if plog.is_unexpected(error):  # echter Bug: mit Log-Pfad und Bug-Report-Knöpfen
+                    bug_box(self, t("Hat nicht geklappt"), f"{type(error).__name__}: {error}")
+                else:
+                    QMessageBox.critical(self, t("Hat nicht geklappt"), str(error))
         self._active_dl = None
         self._refresh_downloads()
 
@@ -3835,7 +3909,41 @@ def _kde_blur(win: QMainWindow) -> None:
         pass
 
 
+_QT_LEVELS = {QtMsgType.QtWarningMsg: 30, QtMsgType.QtCriticalMsg: 40, QtMsgType.QtFatalMsg: 50}
+
+
+def _qt_message(mode, context, message) -> None:
+    """Qt-Warnungen ins Log statt nur auf ein stderr, das beim Start per .desktop niemand sieht."""
+    level = _QT_LEVELS.get(mode)
+    if level:
+        _log.log(level, "Qt: %s", message)
+
+
+def _install_gui_excepthook(app: QApplication) -> None:
+    """Unbehandelte Fehler in Slots/Callbacks: ins Log (macht plog) UND sichtbar melden, statt still weiter."""
+    plog.install_hooks()
+    prev = sys.excepthook
+    showing = [False]
+
+    def hook(exc_type, exc, tb):
+        prev(exc_type, exc, tb)  # loggt samt Traceback
+        if issubclass(exc_type, KeyboardInterrupt) or showing[0]:
+            return
+        if QThread.currentThread() != app.thread():
+            return  # Dialoge nur aus dem GUI-Thread, geloggt ist es trotzdem
+
+        def show():
+            showing[0] = True
+            try:
+                bug_box(app.activeWindow(), t("Hat nicht geklappt"), f"{exc_type.__name__}: {exc}")
+            finally:
+                showing[0] = False
+        QTimer.singleShot(0, show)
+    sys.excepthook = hook
+
+
 def main() -> None:
+    plog.setup("gui", pm.__version__)
     reply = pm.gui_request(f"show {pm.__version__}", timeout=2)
     if reply == "ok":
         return  # läuft schon: das vorhandene Fenster nach vorn, keine zweite Instanz
@@ -3852,6 +3960,12 @@ def main() -> None:
     app.setStyleSheet(STYLE)
     i18n.set_lang(pm.load_state()["settings"].get("language"))
     app.setWindowIcon(QIcon.fromTheme("applications-games"))
+    qInstallMessageHandler(_qt_message)
+    _install_gui_excepthook(app)
+    import PySide6
+    from PySide6.QtCore import qVersion
+    _log.info("Qt-Oberfläche: PySide6 %s, Qt %s, Plattform %s", PySide6.__version__, qVersion(),
+              QGuiApplication.platformName())
     win = MainWindow()
     win.show()
     if win.see_through:

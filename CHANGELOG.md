@@ -2,6 +2,27 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.12.0 (2026-12-14)
+Damit Bug-Reports mehr hergeben als „geht nicht“.
+- **Logdatei:** `~/.local/state/paramod/paramod.log` (XDG-State), rotiert bei 1 MB, drei alte bleiben. Nur für
+  dich lesbar (0600). Protokolliert Start (Version, Python, Distro), Downloads, Installieren, An/Aus, Löschen,
+  Loader, Profile, Backups, Reset sowie Fehler der Nexus-, CurseForge- und Steam-Anfragen.
+- **Tracebacks:** Unbehandelte Fehler im Hauptthread, in Threads, in Qt-Slots und Tk-Callbacks landen samt
+  Traceback im Log, statt in einem stderr, das beim Start über das Menü niemand sieht. Qt-Warnungen auch.
+  Segfaults schreibt `faulthandler` nach `crash.log`. Erwartbare Fehler (kein Netz, falscher Key) bekommen nur
+  eine Zeile mit Fundstelle, damit das Log nicht in Tracebacks ertrinkt (`PARAMOD_DEBUG=1` zeigt alles).
+- **Echte Bugs** zeigen in der Oberfläche einen eigenen Dialog mit Log-Pfad und den Knöpfen
+  „Fehlerbericht kopieren“ und „Fehler melden“.
+- **Einstellungen → Fehlersuche:** Log öffnen, Log-Ordner öffnen, Fehlerbericht kopieren, Fehler melden
+  (kopiert den Bericht und öffnet ein neues GitHub-Issue).
+- **CLI:** `paramod log` (`-n`, `--report`, `--open`, `--path`), `paramod where` zeigt die Logdatei.
+  Bei einem echten Bug sagt die CLI, wo das Log liegt.
+- **Keine Secrets im Log:** Nexus- und CurseForge-Keys, nxm-Schlüssel, Query-Parameter von Links (signierte
+  CDN-Links), alles nach `apikey`/`token`/`Authorization` und der Home-Pfad werden geschwärzt. Befehle werden
+  ohne Argumente geloggt (`paramod nexus key <KEY>` landet nicht im Log).
+- Das alte `nxm.log` geht im neuen Log auf und wird einmalig als `nxm-alt.log` daneben gelegt.
+- Neues Modul `paramod_log.py` (nur stdlib).
+
 ## 0.11.1 (2026-12-14)
 Nexus-Anfragen noch sparsamer, bevor paramod öffentlich vorgestellt wird.
 - Update-Prüfung merkt sich laut `updated.json` unveränderte Mods als geprüft. Vorher rutschten sie nach

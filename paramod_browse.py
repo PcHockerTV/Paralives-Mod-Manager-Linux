@@ -21,9 +21,12 @@ import urllib.error
 import urllib.request
 
 import paramod as pm
+import paramod_log as plog
 import paramod_curseforge as cf
 import paramod_nexus as nx
 from paramod_i18n import t
+
+_log = plog.get("browse")
 
 GRAPHQL = "https://api.nexusmods.com/v2/graphql"
 PAGE_SIZE = 24
@@ -98,19 +101,23 @@ def _graphql(query: str, variables: dict) -> dict:
         headers["apikey"] = key
     req = urllib.request.Request(GRAPHQL, data=json.dumps({"query": query, "variables": variables}).encode(),
                                  headers=headers)
+    _log.debug("Nexus-GraphQL %s", variables)
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             res = json.load(r)
     except urllib.error.HTTPError as e:
+        _log.warning("Nexus-GraphQL → HTTP %s %s", e.code, e.reason)
         if e.code == 401:
             raise BrowseError(t("Nexus lehnt den API-Key ab. In den Einstellungen neu eintragen.")) from e
         if e.code == 429:
             raise BrowseError(t("Nexus-Rate-Limit erreicht. Etwas weniger enthusiastisch suchen.")) from e
         raise BrowseError(t("Nexus-Suche fehlgeschlagen ({code}: {reason}).", code=e.code, reason=e.reason)) from e
     except urllib.error.URLError as e:
+        _log.warning("Nexus-GraphQL nicht erreichbar: %s", e.reason)
         raise BrowseError(t("Nexus nicht erreichbar: {reason}", reason=e.reason)) from e
     if res.get("errors") and not res.get("data"):
         msg = "; ".join(err.get("message", "?") for err in res["errors"][:3])
+        _log.warning("Nexus-GraphQL meldet Fehler: %s", msg)
         raise BrowseError(t("Nexus-Suche: {msg}", msg=msg))
     return res.get("data") or {}
 
