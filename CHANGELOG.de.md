@@ -4,6 +4,20 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.14.0 (2026-12-15)
+Näher an echtem Liquid Glass. Gleiches Layout, gleiche Menüs, nur besseres Glas.
+- **Drei Designs** unter Einstellungen → Aussehen, wechseln sofort und werden gemerkt:
+  **Dunkel** (neuer Standard: fast schwarzer Grund mit Farbflecken und feinen Bögen, getöntes Glas),
+  **Klares Glas** (kaum getönt, hier sieht man die Brechung am besten) und **Milchglas** (der alte Look bis 0.13).
+- **Lichtbrechung:** Am Rand jeder Glasfläche verbiegt sich der Hintergrund wie hinter einer Linse, mit leichtem
+  Farbsaum. Knöpfe, Suchfeld und Dropdowns sind gewölbt wie ein Glasstab. Einmal pro Größe und Lage eingebacken
+  (1–3 ms pro Fläche, kein GPU-Shader, kein numpy), läuft also mit jedem Linux-Grafiktreiber.
+- **Lichtkante:** hell oben links, schwächer unten rechts, dazu eine feine Innenkante, damit das Glas Dicke hat.
+  Listeneinträge (Mods, Stöbern, Downloads) bekommen Kante und Schimmer statt eigener Linse, weil sie scrollen.
+- Beim Ziehen an der Fenstergröße wird der Hintergrund erst 150 ms nach dem letzten Schritt neu gemalt (wichtig
+  bei HiDPI).
+- Neues Modul `paramod_glass.py` (wird von `install.sh` mitinstalliert).
+
 ## 0.13.0 (2026-12-14)
 Ein grober Blick in jede Mod, bevor sie im Spiel landet. Kein Virenscanner, und das steht auch dran.
 - **Archiv-Hygiene, immer an:** Zips und Ordner, die außerhalb ihres Ordners schreiben wollen (`../`, absolute

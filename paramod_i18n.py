@@ -548,6 +548,15 @@ EN: dict[str, str] = {
     "Automatisch = Systemsprache. Wirkt nach einem Neustart von paramod.":
         "Automatic = system language. Takes effect after restarting paramod.",
     "Aussehen": "Appearance",
+    "Design. Wechselt sofort und wird gespeichert.": "Design. Switches instantly and is saved.",
+    "Dunkel": "Dark",
+    "Standard. Dunkler Grund, getöntes Glas mit Lichtbrechung am Rand.":
+        "Default. Dark background, tinted glass with refraction at the edge.",
+    "Klares Glas": "Clear glass",
+    "Klares Glas, der Rand verbiegt den Hintergrund wie eine Linse.":
+        "Clear glass, the edge bends the background like a lens.",
+    "Milchglas": "Frosted",
+    "Das alte Design bis 0.13, stark weichgezeichnet.": "The old design up to 0.13, heavily blurred.",
     "Echter Durchblick: Desktop scheint durchs Fenster (braucht Neustart)":
         "Real see-through: desktop shines through the window (needs restart)",
     "Braucht einen Compositor. Unscharf wird der Desktop dahinter nur unter KDE (X11). Unter GNOME ist er "

@@ -9,8 +9,20 @@ Arch/SteamOS), sonst legt es eine eigene venv unter `~/.local/share/paramod/app/
 Der Kern selbst braucht nur die Python-Standardbibliothek.
 
 ## Glas-Look
-Glas-Optik im Stil von „Liquid Glass“ (nur der Stil, keine Apple-Grafiken): milchige, abgerundete Flächen
-über einem weichgezeichneten Farbverlauf. Die Unschärfe rechnet paramod selbst, sieht also überall gleich aus.
+Glas-Optik im Stil von „Liquid Glass“ (nur der Stil, keine Apple-Grafiken). Drei Designs, umschaltbar unter
+Einstellungen → Aussehen (wirkt sofort, wird gemerkt):
+- **Dunkel** (Standard): fast schwarzer Grund mit Farbflecken und feinen Bögen, dunkel getöntes Glas. Am Rand
+  jeder Glasfläche verbiegt sich der Hintergrund wie hinter einer Linse, mit leichtem Farbsaum, oben links
+  eine Lichtkante.
+- **Klares Glas:** derselbe Aufbau, heller Grund, kaum getöntes Glas. Die Brechung sieht man hier am besten.
+- **Milchglas:** das alte Design bis 0.13, stark weichgezeichnet, keine Brechung.
+
+Wie das ohne GPU-Shader geht: Die Brechung wird pro Glasfläche einmal „eingebacken“ (Rand Ring für Ring
+verschoben aus dem Hintergrund gezeichnet) und erst neu gerechnet, wenn sich Größe oder Lage ändern. Das kostet
+1–3 ms pro Fläche, läuft also auch auf schwachen Rechnern und mit jedem Grafiktreiber. Knöpfe, Suchfeld und
+Dropdowns sind gewölbt wie ein Glasstab. Einträge in Listen (Mods, Stöbern, Downloads) scrollen, deshalb
+bekommen sie keine eigene Linse, nur Lichtkante und Schimmer; das Glas dahinter scheint durch.
+
 Wer will, schaltet unter Einstellungen → Aussehen „Echter Durchblick“ ein: dann scheint der Desktop durch,
 unscharf aber nur, wenn der Compositor das kann (KDE unter X11 ja, GNOME nein).
 
@@ -111,6 +123,10 @@ Kein Bild? Dann gibt's eine Farbfläche mit Anfangsbuchstaben. Heruntergeladene 
 
 ## Screenshots
 ![Mods](screenshot-mods.png)
+
+![Design-Auswahl](screenshot-designs.png)
+
+Die Screenshots unten stammen noch aus dem Milchglas-Design.
 
 ![Mods als Kacheln, mehrere ausgewählt (Beispieldaten)](screenshot-mods-tiles.png)
 
