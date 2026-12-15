@@ -4,6 +4,20 @@
 
 All notable changes to `paramod`. Newest first. Dates in YYYY-MM-DD format.
 
+## 0.14.0 (2026-12-15)
+Closer to real Liquid Glass. Same layout, same menus, just better glass.
+- **Three designs** under Settings → Appearance, switch instantly and are remembered:
+  **Dark** (new default: near-black background with colour blobs and fine arcs, tinted glass),
+  **Clear glass** (barely tinted, the refraction is most visible here) and **Frosted** (the old look up to 0.13).
+- **Refraction:** at the edge of every glass surface the background bends like behind a lens, with a slight
+  colour fringe. Buttons, search field and dropdowns are curved like a glass rod. Baked once per size and
+  position (1–3 ms per surface, no GPU shader, no numpy), so it runs with any Linux graphics driver.
+- **Light edge:** bright at the top left, weaker at the bottom right, plus a thin inner edge so the glass has
+  some thickness. List entries (mods, browse, downloads) get edge and sheen instead of their own lens, because
+  they scroll.
+- When resizing the window, the background is only repainted 150 ms after the last step (matters on HiDPI).
+- New module `paramod_glass.py` (installed by `install.sh`).
+
 ## 0.13.0 (2026-12-14)
 A rough look into every mod before it lands in your game. Not a virus scanner, and it says so.
 - **Archive hygiene, always on:** zips and folders that want to write outside their folder (`../`, absolute paths,

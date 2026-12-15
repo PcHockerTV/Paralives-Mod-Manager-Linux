@@ -26,9 +26,9 @@ from pathlib import Path
 
 from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool,
                             QTimer, QUrl, QtMsgType, Signal, qInstallMessageHandler)
-from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
+from PySide6.QtGui import (QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-                           QRadialGradient, QTextDocument)
+                           QTextDocument)
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
                                QDialog, QGridLayout, QHBoxLayout, QInputDialog,
@@ -44,6 +44,8 @@ import paramod_browse as br  # noqa: E402
 import paramod_check as chk  # noqa: E402
 import paramod_curseforge as cf  # noqa: E402
 import paramod_details as dt  # noqa: E402
+import paramod_glass as glass  # noqa: E402
+from paramod_glass import Backdrop, Glass, paint_card, paint_glass  # noqa: E402
 import paramod_nexus as nx  # noqa: E402
 import paramod_previews as pv  # noqa: E402
 import paramod_profiles as prof  # noqa: E402
@@ -156,6 +158,69 @@ QComboBox QAbstractItemView::item:selected { background: rgba(124,156,255,120); 
 """
 
 
+# Zusätze für die Designs "dark" und "clear": Die Linse unter Knöpfen und Feldern malt ControlGlass
+# (paramod_glass), das Stylesheet legt nur noch Schimmer, Lichtkante und Text darüber.
+LENS_STYLE = """
+QPushButton {
+  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(255,255,255,%(b0)d), stop:0.6 rgba(255,255,255,%(b1)d),
+    stop:1 rgba(255,255,255,%(b2)d));
+  border: 1px solid rgba(255,255,255,%(edge)d); border-top-color: rgba(255,255,255,%(top)d);
+  border-bottom-color: rgba(255,255,255,%(bottom)d); border-radius: 16px; padding: 7px 17px;
+}
+QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(255,255,255,%(h0)d),
+  stop:0.6 rgba(255,255,255,%(h1)d), stop:1 rgba(255,255,255,%(h2)d)); border-top-color: rgba(255,255,255,%(htop)d); }
+QPushButton:pressed { background: rgba(0,0,0,40); }
+QPushButton:disabled { background: rgba(255,255,255,8); border-color: rgba(255,255,255,18); }
+QPushButton:checked { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(150,178,255,110),
+  stop:1 rgba(124,156,255,70)); border-color: rgba(170,195,255,150); border-top-color: rgba(220,230,255,210); }
+QPushButton[accent="true"] {
+  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(150,180,255,95), stop:0.6 rgba(110,145,255,55),
+    stop:1 rgba(124,156,255,75));
+  border: 1px solid rgba(170,195,255,110); border-top-color: rgba(220,230,255,190); }
+QPushButton[accent="true"]:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+  stop:0 rgba(165,192,255,130), stop:0.6 rgba(124,156,255,80), stop:1 rgba(134,164,255,100)); }
+QPushButton[danger="true"] {
+  background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(255,120,110,120), stop:0.6 rgba(222,84,84,80),
+    stop:1 rgba(232,96,96,100));
+  border: 1px solid rgba(255,150,140,140); border-top-color: rgba(255,205,200,200); }
+QPushButton[danger="true"]:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+  stop:0 rgba(255,135,125,150), stop:1 rgba(232,96,96,120)); }
+QPushButton[tab="true"] { background: transparent; border: 1px solid transparent; border-radius: 16px;
+  padding: 7px 20px; }
+QPushButton[tab="true"]:hover { background: rgba(255,255,255,16); }
+QPushButton[tab="true"]:checked { color: white; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
+  stop:0 rgba(255,255,255,%(tab0)d), stop:1 rgba(255,255,255,%(tab1)d));
+  border: 1px solid rgba(255,255,255,%(tabedge)d); border-top-color: rgba(255,255,255,%(tabtop)d); }
+QLineEdit, QComboBox { background: transparent; border: 1px solid rgba(255,255,255,%(edge)d);
+  border-top-color: rgba(255,255,255,%(ftop)d); border-radius: 16px; }
+QLineEdit { padding: 7px 14px; }
+QComboBox { padding: 6px 30px 6px 14px; }
+QComboBox:on { background: rgba(255,255,255,14); }
+QFrame#selbar { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,255,%(edge)d);
+  border-top-color: rgba(255,255,255,%(top)d); }
+QFrame#problem { background: rgba(255,255,255,7); border: 1px solid rgba(255,255,255,%(edge)d);
+  border-top-color: rgba(255,255,255,%(top)d); }
+QPlainTextEdit, QTextBrowser { background: rgba(0,0,0,70); border: 1px solid rgba(255,255,255,%(edge)d);
+  border-top-color: rgba(255,255,255,%(ftop)d); }
+QListWidget[files="true"]::item { background: rgba(255,255,255,7); border: 1px solid rgba(255,255,255,%(edge)d); }
+QCheckBox::indicator { background: rgba(0,0,0,60); border: 1px solid rgba(255,255,255,70); }
+QCheckBox::indicator:checked { background: rgba(72,178,132,235); border-color: rgba(170,240,200,200); }
+QMessageBox, QInputDialog, QFileDialog { background: #12141c; }
+"""
+_LENS_VALUES = {
+    "dark": dict(b0=26, b1=5, b2=13, edge=34, top=72, bottom=22, h0=41, h1=13, h2=20, htop=95,
+                 tab0=44, tab1=20, tabedge=40, tabtop=110, ftop=50),
+    "clear": dict(b0=41, b1=8, b2=20, edge=64, top=140, bottom=30, h0=66, h1=20, h2=31, htop=170,
+                  tab0=58, tab1=26, tabedge=70, tabtop=150, ftop=90),
+}
+
+
+def style_for(name: str | None = None) -> str:
+    """Stylesheet für ein Design: Grund-Stil plus die Glas-Zusätze für "dark"/"clear"."""
+    name = name or glass.theme()
+    return STYLE + (LENS_STYLE % _LENS_VALUES[name] if name in _LENS_VALUES else "")
+
+
 def open_path(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -219,114 +284,12 @@ def button(text: str, slot=None, accent: bool = False) -> QPushButton:
 
 # =========================================================================== Glas
 
-class Backdrop(QWidget):
-    """Farbiger Hintergrund mit weichen Lichtflecken. Liefert auch die weichgezeichnete Fassung,
-    aus der die Glasflächen ihr „Milchglas“ ausschneiden."""
-
-    BLOBS = ((0.12, 0.10, 0.55, (79, 124, 255)), (0.88, 0.18, 0.50, (162, 91, 255)),
-             (0.70, 0.92, 0.60, (46, 197, 182)), (0.10, 0.85, 0.45, (255, 111, 174)),
-             (0.48, 0.45, 0.35, (255, 186, 92)))
-
-    def __init__(self, see_through: bool = False) -> None:
-        super().__init__()
-        self.see_through = see_through
-        self._sharp: QPixmap | None = None
-        self._blur: QPixmap | None = None
-
-    def _render(self) -> None:
-        w, h = max(self.width(), 1), max(self.height(), 1)
-        img = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
-        img.fill(Qt.transparent)
-        p = QPainter(img)
-        p.setRenderHint(QPainter.Antialiasing)
-        base = QLinearGradient(0, 0, w, h)
-        a = 150 if self.see_through else 255
-        base.setColorAt(0, QColor(14, 17, 34, a))
-        base.setColorAt(1, QColor(26, 16, 44, a))
-        p.fillRect(0, 0, w, h, base)
-        for x, y, r, (cr, cg, cb) in self.BLOBS:
-            rad = r * max(w, h)
-            g = QRadialGradient(x * w, y * h, rad)
-            g.setColorAt(0, QColor(cr, cg, cb, 150 if self.see_through else 170))
-            g.setColorAt(1, QColor(cr, cg, cb, 0))
-            p.fillRect(0, 0, w, h, g)
-        p.end()
-        self._sharp = QPixmap.fromImage(img)
-        # Billige, aber hübsche Unschärfe: stark verkleinern, glatt wieder hochskalieren (zweimal).
-        small = img.scaled(max(w // 28, 1), max(h // 28, 1), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        mid = small.scaled(max(w // 6, 1), max(h // 6, 1), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        self._blur = QPixmap.fromImage(mid.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation))
-
-    def blurred(self) -> QPixmap:
-        if self._blur is None or self._blur.size() != self.size():
-            self._render()
-        return self._blur
-
-    def resizeEvent(self, e) -> None:  # noqa: N802
-        self._sharp = self._blur = None
-        super().resizeEvent(e)
-
-    def paintEvent(self, e) -> None:  # noqa: N802
-        if self._sharp is None or self._sharp.size() != self.size():
-            self._render()
-        p = QPainter(self)
-        p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.drawPixmap(0, 0, self._sharp)
-
-
-class Glass(QFrame):
-    """Milchglas-Fläche: weichgezeichneter Hintergrund, heller Schimmer oben, feiner Lichtrand."""
-
-    def __init__(self, radius: int = RADIUS, tint: int = 22, shadow: bool = False) -> None:
-        super().__init__()
-        self.radius, self.tint = radius, tint
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        # Früher mit QGraphicsDropShadowEffect: der wurde an den unteren runden Ecken vom Layout bzw.
-        # Scrollbereich abgeschnitten und sah wie ein schmutziger Rand aus. Glas braucht keinen Schatten,
-        # der Lichtrand trennt die Fläche schon. shadow bleibt nur als Parameter für alte Aufrufe.
-
-    def _backdrop(self) -> Backdrop | None:
-        w = self.parentWidget()
-        while w is not None and not isinstance(w, Backdrop):
-            w = w.parentWidget()
-        return w
-
-    def paintEvent(self, e) -> None:  # noqa: N802
-        p = QPainter(self)
-        bd = self._backdrop()
-        paint_glass(p, self, self.radius, self.tint, bd, self.mapTo(bd, QPoint(0, 0)) if bd else None)
-
-
-def paint_glass(p: QPainter, w: QWidget, radius: float, tint: int, bd: "Backdrop | None",
-                off: QPoint | None, base: QColor | None = None) -> None:
-    """Milchglas malen: Ausschnitt des weichgezeichneten Hintergrunds, Tönung, Schimmer, Lichtrand.
-    base: deckende Grundfarbe darunter (für Popups, die über den Fensterrand ragen können)."""
-    p.setRenderHint(QPainter.Antialiasing)
-    r = QRectF(w.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-    path = QPainterPath()
-    path.addRoundedRect(r, radius, radius)
-    p.save()
-    p.setClipPath(path)
-    if base is not None:
-        p.fillPath(path, base)
-    if bd is not None and off is not None:
-        p.drawPixmap(0, 0, bd.blurred(), off.x(), off.y(), w.width(), w.height())
-    p.fillPath(path, QColor(255, 255, 255, tint))
-    sheen = QLinearGradient(0, 0, 0, min(w.height(), 140))
-    sheen.setColorAt(0, QColor(255, 255, 255, 38))
-    sheen.setColorAt(1, QColor(255, 255, 255, 0))
-    p.fillPath(path, sheen)
-    p.restore()
-    edge = QLinearGradient(0, 0, 0, w.height())
-    edge.setColorAt(0, QColor(255, 255, 255, 120))
-    edge.setColorAt(0.5, QColor(255, 255, 255, 35))
-    edge.setColorAt(1, QColor(255, 255, 255, 70))
-    p.setPen(QPen(QBrush(edge), 1))
-    p.drawPath(path)
+# Backdrop, Glass, paint_glass, Linse: siehe paramod_glass.py
 
 
 POPUP_RADIUS = 14
 POPUP_BASE = QColor(24, 26, 46, 228)  # dunkler Grund, damit Text auch über dem Fensterrand lesbar bleibt
+POPUP_BASE_DARK = QColor(10, 11, 17, 238)
 
 
 def _popup_backdrop(anchor: QWidget | None) -> "Backdrop | None":
@@ -344,7 +307,7 @@ def _paint_popup_glass(popup: QWidget, anchor: QWidget | None) -> None:
     p.setCompositionMode(QPainter.CompositionMode_SourceOver)
     bd = _popup_backdrop(anchor)
     off = bd.mapFromGlobal(popup.mapToGlobal(QPoint(0, 0))) if bd is not None else None
-    paint_glass(p, popup, POPUP_RADIUS, 18, bd, off, POPUP_BASE)
+    paint_glass(p, popup, POPUP_RADIUS, 18, bd, off, POPUP_BASE if not glass.lens_on() else POPUP_BASE_DARK)
     p.end()
 
 
@@ -416,6 +379,74 @@ class GlassCombo(QComboBox):
         path.lineTo(cx, cy + 2.5)
         path.lineTo(cx + 4.5, cy - 2)
         p.drawPath(path)
+
+
+class ThemeTile(QPushButton):
+    """Auswahlkachel fürs Design: kleine Vorschau (Hintergrund + zwei Glasflächen), Name, Beschreibung."""
+
+    PREVIEW_H = 78
+
+    def __init__(self, key: str, title: str, desc: str) -> None:
+        super().__init__()
+        self.key, self.title, self.desc = key, title, desc
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setProperty("nolens", True)
+        self.setMinimumSize(180, 172)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._pv: QPixmap | None = None
+
+    def _preview(self, w: int, h: int) -> QPixmap:
+        dpr = max(1.0, self.devicePixelRatioF())
+        if self._pv is not None and self._pv.width() == round(w * dpr):
+            return self._pv
+        pix = QPixmap(round(w * dpr), round(h * dpr))
+        pix.setDevicePixelRatio(dpr)
+        pix.fill(Qt.transparent)
+        p = QPainter(pix)
+        p.setRenderHint(QPainter.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0, 0, w, h), 12, 12)
+        p.setClipPath(clip)
+        glass.paint_background(p, self.key, w, h)
+        for rr in (QRectF(10, 10, w * 0.26, h - 20), QRectF(18 + w * 0.26, 10, w - 28 - w * 0.26, h - 20)):
+            path = QPainterPath()
+            path.addRoundedRect(rr, 8, 8)
+            if self.key == "frost":
+                p.fillPath(path, QColor(255, 255, 255, 46))
+                p.setPen(QPen(QColor(255, 255, 255, 110), 1))
+            elif self.key == "clear":
+                p.fillPath(path, QColor(255, 255, 255, 12))
+                p.setPen(QPen(QColor(255, 255, 255, 150), 1.2))
+            else:
+                p.fillPath(path, QColor(6, 7, 12, 140))
+                p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+            p.drawPath(path)
+        p.end()
+        self._pv = pix
+        return pix
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        on, hover = self.isChecked(), self.underMouse()
+        path = QPainterPath()
+        path.addRoundedRect(r, 16, 16)
+        p.fillPath(path, QColor(124, 156, 255, 40) if on else QColor(255, 255, 255, 18 if hover else 8))
+        p.setPen(QPen(QColor(150, 190, 255, 230), 1.6) if on else QPen(QColor(255, 255, 255, 40), 1))
+        p.drawPath(path)
+        p.drawPixmap(10, 10, self._preview(self.width() - 20, self.PREVIEW_H))
+        f = QFont(self.font())
+        f.setWeight(QFont.DemiBold)
+        f.setPointSizeF(f.pointSizeF() * 1.1)
+        p.setFont(f)
+        p.setPen(TEXT)
+        p.drawText(QRectF(14, self.PREVIEW_H + 18, self.width() - 28, 22), Qt.AlignLeft | Qt.AlignVCenter, self.title)
+        p.setFont(self.font())
+        p.setPen(MUTED)
+        p.drawText(QRectF(14, self.PREVIEW_H + 42, self.width() - 28, self.height() - self.PREVIEW_H - 46),
+                   Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, self.desc)
 
 
 def glass_box(layout_cls=QVBoxLayout, margins=(18, 16, 18, 16), **kw) -> tuple[Glass, QVBoxLayout]:
@@ -678,11 +709,7 @@ class _ModDelegate(QStyledItemDelegate):
         r = QRectF(option.rect).adjusted(*pad)
         sel = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
-        path = QPainterPath()
-        path.addRoundedRect(r, radius, radius)
-        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 24 if hover else 13))
-        p.setPen(QPen(QColor(150, 178, 255, 200) if sel else QColor(255, 255, 255, 32), 1))
-        p.drawPath(path)
+        paint_card(p, r, radius, sel, hover)
         return r
 
 
@@ -853,11 +880,7 @@ class BrowseDelegate(QStyledItemDelegate):
         r = QRectF(option.rect).adjusted(4, 4, -4, -4)
         sel = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
-        path = QPainterPath()
-        path.addRoundedRect(r, 18, 18)
-        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 26 if hover else 14))
-        p.setPen(QPen(QColor(150, 178, 255, 200) if sel else QColor(255, 255, 255, 34), 1))
-        p.drawPath(path)
+        paint_card(p, r, 18, sel, hover)
 
         ix, iy = int(r.left()) + 4, int(r.top()) + 4
         p.drawPixmap(ix, iy, self.app.net_thumb(it["thumb_url"], it["name"], CARD_IMG, 14))
@@ -944,12 +967,15 @@ class DownloadDelegate(QStyledItemDelegate):
         r = QRectF(option.rect).adjusted(4, 3, -4, -3)
         sel = bool(option.state & QStyle.State_Selected)
         hover = bool(option.state & QStyle.State_MouseOver)
-        path = QPainterPath()
-        path.addRoundedRect(r, 14, 14)
-        p.fillPath(path, QColor(255, 255, 255, 46 if sel else 24 if hover else 12))
-        if sel:
-            p.setPen(QPen(QColor(150, 178, 255, 190), 1))
-            p.drawPath(path)
+        if glass.lens_on():
+            paint_card(p, r, 14, sel, hover)
+        else:
+            path = QPainterPath()
+            path.addRoundedRect(r, 14, 14)
+            p.fillPath(path, QColor(255, 255, 255, 46 if sel else 24 if hover else 12))
+            if sel:
+                p.setPen(QPen(QColor(150, 178, 255, 190), 1))
+                p.drawPath(path)
         text, color, glyph = DL_STATES[e["state"]]
 
         # Runder Status-Knopf links
@@ -3576,6 +3602,21 @@ class MainWindow(QMainWindow):
 
         a, al = glass_box()
         al.addWidget(label(t("Aussehen"), h2=True))
+        al.addWidget(label(t("Design. Wechselt sofort und wird gespeichert."), muted=True, wrap=True))
+        tiles = QHBoxLayout()
+        tiles.setSpacing(12)
+        self.theme_tiles: dict[str, ThemeTile] = {}
+        for key, title, desc in (
+                ("dark", t("Dunkel"), t("Standard. Dunkler Grund, getöntes Glas mit Lichtbrechung am Rand.")),
+                ("clear", t("Klares Glas"), t("Klares Glas, der Rand verbiegt den Hintergrund wie eine Linse.")),
+                ("frost", t("Milchglas"), t("Das alte Design bis 0.13, stark weichgezeichnet."))):
+            tile = ThemeTile(key, title, desc)
+            tile.setChecked(key == glass.theme())
+            tile.clicked.connect(lambda _=False, k=key: self._set_theme(k))
+            self.theme_tiles[key] = tile
+            tiles.addWidget(tile)
+        al.addLayout(tiles)
+        al.addSpacing(6)
         self.chk_see = QCheckBox(t("Echter Durchblick: Desktop scheint durchs Fenster (braucht Neustart)"))
         self.chk_see.setChecked(self.see_through)
         self.chk_see.toggled.connect(self._set_see_through)
@@ -3656,6 +3697,20 @@ class MainWindow(QMainWindow):
             state["settings"].pop("see_through", None)
         pm.save_state(state)
         self.say(t("Gemerkt. Wirkt nach einem Neustart von paramod."))
+
+    def _set_theme(self, key: str) -> None:
+        for k, tile in self.theme_tiles.items():
+            tile.setChecked(k == key)
+        if key == glass.theme():
+            return
+        state = pm.load_state()
+        if key == glass.DEFAULT_THEME:
+            state["settings"].pop("theme", None)
+        else:
+            state["settings"]["theme"] = key
+        pm.save_state(state)
+        apply_theme(key)
+        _log.info("Design gewechselt: %s", key)
 
     def _set_language(self, code: str) -> None:
         state = pm.load_state()
@@ -3978,6 +4033,33 @@ def _install_gui_excepthook(app: QApplication) -> None:
     sys.excepthook = hook
 
 
+def apply_theme(key: str | None) -> None:
+    """Design setzen und sofort überall neu malen (Stylesheet, Hintergründe, Linsen-Caches)."""
+    glass.set_theme(key)
+    app = QApplication.instance()
+    if app is None:
+        return
+    app.setStyleSheet(style_for())
+    for w in app.allWidgets():
+        if isinstance(w, Backdrop):
+            w.invalidate()
+    for w in app.topLevelWidgets():
+        w.update()
+
+
+_control_glass: glass.ControlGlass | None = None
+
+
+def install_glass(app: QApplication, key: str | None) -> None:
+    """Design aus den Einstellungen übernehmen und die Linse unter Knöpfen/Feldern einschalten."""
+    global _control_glass
+    glass.set_theme(key)
+    app.setStyleSheet(style_for())
+    if _control_glass is None:
+        _control_glass = glass.ControlGlass(app)
+        app.installEventFilter(_control_glass)
+
+
 def main() -> None:
     plog.setup("gui", pm.__version__)
     reply = pm.gui_request(f"show {pm.__version__}", timeout=2)
@@ -3993,8 +4075,9 @@ def main() -> None:
     app.setApplicationName("paramod")
     app.setDesktopFileName("paramod")
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
-    i18n.set_lang(pm.load_state()["settings"].get("language"))
+    settings = pm.load_state()["settings"]
+    install_glass(app, settings.get("theme"))
+    i18n.set_lang(settings.get("language"))
     app.setWindowIcon(QIcon.fromTheme("applications-games"))
     qInstallMessageHandler(_qt_message)
     _install_gui_excepthook(app)
