@@ -8,6 +8,12 @@ Arch/SteamOS), sonst legt es eine eigene venv unter `~/.local/share/paramod/app/
 (`./install.sh --no-qt`) startet die alte, schlichte Tkinter-GUI; `paramod gui --tk` erzwingt sie auch.
 Der Kern selbst braucht nur die Python-Standardbibliothek.
 
+## Fenstergröße und -lage
+Das Fenster merkt sich beim Schließen Größe, Lage und ob es maximiert war (in
+`~/.local/share/paramod/window.json`) und öffnet beim nächsten Start genauso. Fehlt der Monitor von damals,
+rückt Qt das Fenster auf einen vorhandenen. **Unter Wayland** bestimmt der Compositor, wo ein Fenster aufgeht,
+dort klappt nur die Größe (und maximiert), nicht die Position. Zurück auf Standard: Datei löschen.
+
 ## Glas-Look
 Glas-Optik im Stil von „Liquid Glass“ (nur der Stil, keine Apple-Grafiken). Drei Designs, umschaltbar unter
 Einstellungen → Aussehen (wirkt sofort, wird gemerkt):

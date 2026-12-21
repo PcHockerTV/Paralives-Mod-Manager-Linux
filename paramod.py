@@ -37,7 +37,7 @@ import paramod_scan as scan
 from paramod_i18n import t
 from paramod_log import traced
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
 
 log = plog.get("core")
 

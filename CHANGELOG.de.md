@@ -4,6 +4,13 @@
 
 Alle nennenswerten Änderungen an `paramod`. Neueste oben. Daten im Format JJJJ-MM-TT.
 
+## 0.15.0 (2026-12-21)
+- **Fenstergröße und -lage werden gemerkt:** Beim Schließen speichert paramod Größe, Lage und „maximiert“ in
+  `~/.local/share/paramod/window.json` und stellt sie beim nächsten Start wieder her. Fehlt der Monitor von
+  damals, rückt Qt das Fenster auf einen vorhandenen. Unter **Wayland** bestimmt der Compositor, wo Fenster
+  aufgehen, dort wird nur die Größe (und maximiert) wiederhergestellt. Datei löschen = zurück zur Standardgröße.
+- Wird auch gespeichert, wenn sich eine veraltete Instanz nach einem Update selbst beendet.
+
 ## 0.14.0 (2026-12-15)
 Näher an echtem Liquid Glass. Gleiches Layout, gleiche Menüs, nur besseres Glas.
 - **Drei Designs** unter Einstellungen → Aussehen, wechseln sofort und werden gemerkt:

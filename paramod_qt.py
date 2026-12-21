@@ -14,7 +14,9 @@ Fehlt PySide6, startet paramod automatisch die alte Tkinter-Oberfläche (paramod
 """
 from __future__ import annotations
 
+import base64
 import html
+import json
 import os
 import re
 import shutil
@@ -24,7 +26,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import (QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool,
+from PySide6.QtCore import (QByteArray, QEvent, QObject, QPoint, QRectF, QRunnable, QSize, Qt, QThread, QThreadPool,
                             QTimer, QUrl, QtMsgType, Signal, qInstallMessageHandler)
 from PySide6.QtGui import (QColor, QFont, QGuiApplication, QIcon, QImage, QKeySequence, QShortcut,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
@@ -1257,12 +1259,47 @@ class DescBrowser(QTextBrowser):
 DROP_EXT = (".zip", ".paralives", ".dll")
 
 
+WINDOW_FILE = pm.STATE_DIR / "window.json"  # Fensterlage/-größe, eigene Datei: kein Wettlauf mit state.json
+
+
+def load_window_geometry(win: QMainWindow) -> bool:
+    """Letzte Fenstergröße/-lage wiederherstellen. Qt rückt das Fenster selbst zurück auf einen
+    vorhandenen Bildschirm, falls der alte Monitor fehlt. Unter Wayland entscheidet der Compositor
+    über die Position, dort klappt nur die Größe (und maximiert)."""
+    try:
+        data = json.loads(WINDOW_FILE.read_text())
+        raw = base64.b64decode(data["geometry"])
+    except FileNotFoundError:
+        return False
+    except Exception as e:  # noqa: BLE001
+        _log.warning("Fensterlage unlesbar, nehme Standard: %s", e)
+        return False
+    if not win.restoreGeometry(QByteArray(raw)):
+        _log.warning("Fensterlage passt nicht, nehme Standard")
+        return False
+    return True
+
+
+def save_window_geometry(win: QMainWindow) -> None:
+    """Fenstergröße/-lage merken (beim Schließen und beim Beenden über den Socket)."""
+    try:
+        data = {"geometry": base64.b64encode(bytes(win.saveGeometry())).decode("ascii"),
+                "maximized": win.isMaximized()}
+        WINDOW_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = WINDOW_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(WINDOW_FILE)
+    except Exception as e:  # noqa: BLE001
+        _log.warning("Fensterlage nicht gespeichert: %s", e)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(f"{APP_NAME} – Paralives Mod Manager")
         self.resize(1180, 800)
         self.setMinimumSize(860, 600)
+        self._geometry_saved = False
         settings = pm.load_state()["settings"]
         self.see_through = bool(settings.get("see_through"))
         if self.see_through:
@@ -3981,7 +4018,13 @@ class MainWindow(QMainWindow):
             return t("„{name}“ von Nexus installiert. Nächste?", name=name)
         entry = self.enqueue(t("Nexus-Mod {id}", id=link["mod_id"]), "Nexus", job, done=done)
 
+    def remember_geometry(self) -> None:
+        if not self._geometry_saved:
+            self._geometry_saved = True
+            save_window_geometry(self)
+
     def closeEvent(self, event) -> None:  # noqa: N802
+        self.remember_geometry()
         if self._ipc:
             self._ipc.close()  # Socket weg, damit der nächste Klick ohne GUI installiert
             self._ipc = None
@@ -4086,6 +4129,8 @@ def main() -> None:
     _log.info("Qt-Oberfläche: PySide6 %s, Qt %s, Plattform %s", PySide6.__version__, qVersion(),
               QGuiApplication.platformName())
     win = MainWindow()
+    load_window_geometry(win)
+    app.aboutToQuit.connect(win.remember_geometry)  # quit() über den Socket umgeht closeEvent
     win.show()
     if win.see_through:
         _kde_blur(win)

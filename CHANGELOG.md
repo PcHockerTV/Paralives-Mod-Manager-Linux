@@ -4,6 +4,13 @@
 
 All notable changes to `paramod`. Newest first. Dates in YYYY-MM-DD format.
 
+## 0.15.0 (2026-12-21)
+- **Window size and position are remembered:** on close, paramod saves size, position and maximized state to
+  `~/.local/share/paramod/window.json` and restores them on the next start. If the old monitor is gone, Qt
+  moves the window onto an existing one. On **Wayland** the compositor decides where windows open, so only the
+  size (and maximized) is restored there. Delete the file to go back to the default size.
+- Also saved when an outdated instance quits itself after an update.
+
 ## 0.14.0 (2026-12-15)
 Closer to real Liquid Glass. Same layout, same menus, just better glass.
 - **Three designs** under Settings → Appearance, switch instantly and are remembered:
